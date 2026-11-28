@@ -3,6 +3,7 @@
 I got tired of tracking deadlines across Canvas and a pile of syllabi, so I wrote this to do it for me. SyllaSync pulls the assignments and PDFs onto a Google Sheet, puts the due dates on Calendar, and can post what's coming up to Discord. Way quicker than checking everything by hand. The name is just syllabus plus sync, nothing fancy.
 
 ![Python 3.10+](https://img.shields.io/badge/python-3.10%2B-blue)
+[![Tests](https://github.com/Akileash/SyllaSync/actions/workflows/pytest.yml/badge.svg)](https://github.com/Akileash/SyllaSync/actions/workflows/pytest.yml)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
 ## Setup
@@ -36,7 +37,7 @@ Put Google credentials in `credentials.json` (gitignored). Two options:
 
 Default sheet tab is `Masterlist`, with data from row 11 (columns A–H and K–M; I–J are left alone). Set `SHEET_TAB_NAME` and `SHEET_DATA_START_ROW` for a different tab or a simple header-plus-rows sheet (start row 2, headers in row 1). Optional companion tab: `SHEET_META_TAB_NAME` (default `SyllaSync_Meta`). Missing tabs are not created automatically. Notes: `docs/google-sheet-instructions/`.
 
-Then run the setup wizard (writes `.env`, does not print secrets, does not change `credentials.json`):
+Then run the setup wizard (writes `.env`, does not print secrets, does not change `credentials.json`). When it can open the sheet, it also patches known Grade Tracker and My Classes formula errors. That workbook lives in Google Sheets (copy link in `docs/google-sheet-instructions/`), not in this repo. Running setup again leaves cells that are already correct alone.
 
 ```
 python main.py --setup
@@ -46,7 +47,7 @@ Or copy `examples/.env.example` to `.env` and edit it (UTF-8). Never commit real
 
 Required for `--all`: `CANVAS_URL`, `CANVAS_TOKEN`, `GOOGLE_SHEET_ID`, `GOOGLE_CALENDAR_ID`, `DISCORD_WEBHOOK_URL`
 
-Optional: `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_COURSES`, `LOCAL_TIMEZONE`, `TERM_YEAR`, `CANVAS_PAST_DUE_DAYS`, `EXCEL_FILE_PATH`, `SYNC_GRADES`, `STALE_YEAR_POLICY`, `SYLLABUS_OCR`, `SHEET_TAB_NAME`, `SHEET_DATA_START_ROW`, `SHEET_META_TAB_NAME`
+Optional: `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_COURSES`, `LOCAL_TIMEZONE` (unset uses this computer's timezone), `TERM_YEAR`, `CANVAS_PAST_DUE_DAYS`, `EXCEL_FILE_PATH`, `SYNC_GRADES`, `STALE_YEAR_POLICY`, `SYLLABUS_OCR`, `SHEET_TAB_NAME`, `SHEET_DATA_START_ROW`, `SHEET_META_TAB_NAME`
 
 `local.env` overrides `.env`. Fill sections in `schedule.json`. Scanned syllabi with no text layer are skipped and Gemini is not called on blank input. `SYLLABUS_OCR=1` can try Tesseract if `pdf2image` and `pytesseract` are installed; it is off by default and missing tools are skipped.
 

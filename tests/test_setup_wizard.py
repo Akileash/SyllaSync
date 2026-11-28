@@ -5,7 +5,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from syllasync.config import system_timezone_name
 from syllasync.setup_wizard import (
+    _field_prompt,
     collect_values,
     format_env_value,
     parse_env,
@@ -161,7 +163,9 @@ def test_run_setup_creates_env_without_printing_secrets(tmp_path, capsys):
     assert f"CANVAS_TOKEN={SECRET}" in text
     assert "GOOGLE_SHEET_ID=sheet-id-123" in text
     assert "GOOGLE_CALENDAR_ID=user@example.edu" in text
-    assert "LOCAL_TIMEZONE=America/Edmonton" in text
+    detected = system_timezone_name()
+    assert detected
+    assert f"LOCAL_TIMEZONE={detected}" in text
     assert "SYNC_GRADES=1" in text
     assert "SHEET_TAB_NAME=Masterlist" in text
     assert "SHEET_DATA_START_ROW=11" in text
@@ -203,10 +207,13 @@ def test_run_setup_keeps_or_overwrites_existing_fields(tmp_path, capsys):
     assert SECRET not in text
     assert "GOOGLE_SHEET_ID=old-sheet" in text
     assert f"DISCORD_WEBHOOK_URL={WEBHOOK}" in text
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
     assert SECRET not in out
     assert new_token not in out
     assert WEBHOOK not in out
+    assert "KEEP-ME" not in out
+    assert "KEEP-ME" not in captured.err
     assert "sa@example.iam.gserviceaccount.com" in out
     # credentials.json and existing schedule.json must be untouched
     saved = json.loads((repo / "credentials.json").read_text(encoding="utf-8"))
@@ -256,13 +263,89 @@ def test_run_setup_explains_oauth_client_without_printing_secret(tmp_path, capsy
     input_fn = _answers("y", "y", "y", "y", "y", "y", "y", "", "")
     code = run_setup(repo, input_fn=input_fn, secret_fn=lambda _p: "")
     assert code == 0
-    out = capsys.readouterr().out
+    captured = capsys.readouterr()
+    out = captured.out
     assert "OAuth client" in out
     assert "test user" in out
     assert "service account" in out.lower()
     assert oauth_secret not in out
+    assert oauth_secret not in captured.err
     assert "100000000000-testonly" not in out
     assert SECRET not in out
     saved = json.loads((repo / "credentials.json").read_text(encoding="utf-8"))
     assert saved == payload
     assert not (repo / "token.json").exists()
+
+
+def _filled_existing() -> dict[str, str]:
+    return {
+        "CANVAS_URL": "https://school.example.edu",
+        "CANVAS_TOKEN": SECRET,
+        "GOOGLE_SHEET_ID": "sheet-id-123",
+        "GOOGLE_CALENDAR_ID": "user@school.edu",
+        "DISCORD_WEBHOOK_URL": WEBHOOK,
+        "GEMINI_API_KEY": "test-only-gemini-key",
+        "TERM_YEAR": "2026",
+        "SYNC_GRADES": "1",
+        "SHEET_TAB_NAME": "Masterlist",
+        "SHEET_DATA_START_ROW": "11",
+    }
+
+
+def test_blank_timezone_uses_system_zone(monkeypatch):
+    monkeypatch.setattr(
+        "syllasync.setup_wizard.system_timezone_name", lambda: "Pacific/Auckland"
+    )
+    answers = ["y"] * 6 + [""] + ["y"] * 4
+    result = collect_values(
+        _filled_existing(),
+        input_fn=_answers(*answers),
+        secret_fn=lambda _prompt: "",
+        print_fn=lambda _message: None,
+    )
+    assert result["LOCAL_TIMEZONE"] == "Pacific/Auckland"
+
+
+def test_explicit_timezone_wins_over_detected_zone(monkeypatch):
+    monkeypatch.setattr(
+        "syllasync.setup_wizard.system_timezone_name", lambda: "Pacific/Auckland"
+    )
+    answers = ["y"] * 6 + ["Europe/Berlin"] + ["y"] * 4
+    result = collect_values(
+        _filled_existing(),
+        input_fn=_answers(*answers),
+        secret_fn=lambda _prompt: "",
+        print_fn=lambda _message: None,
+    )
+    assert result["LOCAL_TIMEZONE"] == "Europe/Berlin"
+
+
+def test_timezone_is_required_when_system_zone_is_unknown(monkeypatch):
+    monkeypatch.setattr("syllasync.setup_wizard.system_timezone_name", lambda: None)
+    printed: list[str] = []
+    answers = ["y"] * 6 + ["", "Europe/Berlin"] + ["y"] * 4
+    result = collect_values(
+        _filled_existing(),
+        input_fn=_answers(*answers),
+        secret_fn=lambda _prompt: "",
+        print_fn=printed.append,
+    )
+    assert result["LOCAL_TIMEZONE"] == "Europe/Berlin"
+    assert any("LOCAL_TIMEZONE is required." in line for line in printed)
+
+
+def test_timezone_prompt_shows_detected_zone_not_edmonton(monkeypatch):
+    monkeypatch.setattr(
+        "syllasync.setup_wizard.system_timezone_name", lambda: "Pacific/Auckland"
+    )
+    prompt = _field_prompt("LOCAL_TIMEZONE", optional=False)
+    assert "[Pacific/Auckland]" in prompt
+    assert "[America/Edmonton]" not in prompt
+    assert "e.g. America/Edmonton" in prompt
+
+
+def test_timezone_prompt_is_required_without_a_system_zone(monkeypatch):
+    monkeypatch.setattr("syllasync.setup_wizard.system_timezone_name", lambda: None)
+    prompt = _field_prompt("LOCAL_TIMEZONE", optional=False)
+    assert "(required)" in prompt
+    assert "[America/Edmonton]" not in prompt
