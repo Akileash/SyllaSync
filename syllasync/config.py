@@ -79,6 +79,12 @@ def _env_flag(name: str, default: bool = True) -> bool:
 # leave those columns as they are.
 SYNC_GRADES = _env_flag("SYNC_GRADES", True)
 
+# Calendar and Discord are optional. Default on so a configured --all run
+# still pushes due dates and the weekly digest. Set either flag to 0 to
+# skip that step even when its value is present.
+SYNC_CALENDAR = _env_flag("SYNC_CALENDAR", True)
+SYNC_DISCORD = _env_flag("SYNC_DISCORD", True)
+
 # Optional OCR for image-only syllabus PDFs. Off by default. Requires
 # Tesseract plus the pdf2image and pytesseract packages; missing deps
 # are skipped and do not break a normal install.
@@ -618,40 +624,58 @@ def collect_config_issues(
             )
         )
 
-    if require_calendar:
+    if not SYNC_CALENDAR:
+        issues.append(
+            ConfigIssue(
+                "warn",
+                "SYNC_CALENDAR",
+                "Google Calendar sync is off (SYNC_CALENDAR=0). Due dates stay on the Sheet only.",
+            )
+        )
+    elif require_calendar:
         require("GOOGLE_CALENDAR_ID", GOOGLE_CALENDAR_ID, kind="calendar")
-    elif not GOOGLE_CALENDAR_ID:
+    elif not GOOGLE_CALENDAR_ID or is_placeholder(GOOGLE_CALENDAR_ID):
         issues.append(
             ConfigIssue(
                 "warn",
                 "GOOGLE_CALENDAR_ID",
-                "GOOGLE_CALENDAR_ID is not set. Required for --calendar / --all. "
-                "Use an email or calendar ID, not an iCal URL.",
+                "GOOGLE_CALENDAR_ID is missing or still a placeholder. "
+                "Calendar sync will be skipped. Optional for --all; set an email "
+                "or calendar ID (not an iCal URL) to push due dates.",
             )
         )
     else:
         extra = _url_issue("GOOGLE_CALENDAR_ID", GOOGLE_CALENDAR_ID, kind="calendar")
         if extra:
-            extra = ConfigIssue("warn" if not require_calendar else "error", extra.name, extra.message)
-            issues.append(extra)
+            issues.append(ConfigIssue("warn", extra.name, extra.message))
 
-    if require_discord:
-        require("DISCORD_WEBHOOK_URL", DISCORD_WEBHOOK_URL, kind="discord")
-    elif not DISCORD_WEBHOOK_URL:
+    if not SYNC_DISCORD:
         issues.append(
             ConfigIssue(
                 "warn",
-                "DISCORD_WEBHOOK_URL",
-                "DISCORD_WEBHOOK_URL is not set. Required for --weekly / --all.",
+                "SYNC_DISCORD",
+                "Discord sync is off (SYNC_DISCORD=0). The weekly digest will be skipped. "
+                "The webhook was not logged.",
             )
         )
-    elif is_placeholder(DISCORD_WEBHOOK_URL) or "/api/webhooks/" not in DISCORD_WEBHOOK_URL.lower():
+    elif require_discord:
+        require("DISCORD_WEBHOOK_URL", DISCORD_WEBHOOK_URL, kind="discord")
+    elif not DISCORD_WEBHOOK_URL or is_placeholder(DISCORD_WEBHOOK_URL):
         issues.append(
             ConfigIssue(
                 "warn",
                 "DISCORD_WEBHOOK_URL",
                 "DISCORD_WEBHOOK_URL is missing or still a placeholder. "
-                "Required for --weekly / --all. The value was not logged.",
+                "Discord sync will be skipped. Optional for --all. The value was not logged.",
+            )
+        )
+    elif "/api/webhooks/" not in DISCORD_WEBHOOK_URL.lower():
+        issues.append(
+            ConfigIssue(
+                "warn",
+                "DISCORD_WEBHOOK_URL",
+                "DISCORD_WEBHOOK_URL should look like https://discord.com/api/webhooks/... "
+                "Discord sync will be skipped. The value was not logged.",
             )
         )
 
