@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 
 from syllasync.config import system_timezone_name
 from syllasync.setup_wizard import (
+    OPTIONAL_KEYS,
     _field_prompt,
     collect_values,
     format_env_value,
@@ -342,6 +342,55 @@ def test_timezone_prompt_shows_detected_zone_not_edmonton(monkeypatch):
     assert "[Pacific/Auckland]" in prompt
     assert "[America/Edmonton]" not in prompt
     assert "e.g. America/Edmonton" in prompt
+
+
+def test_calendar_and_discord_prompts_say_optional():
+    assert "GOOGLE_CALENDAR_ID" in OPTIONAL_KEYS
+    assert "DISCORD_WEBHOOK_URL" in OPTIONAL_KEYS
+    assert "optional" in _field_prompt("GOOGLE_CALENDAR_ID", optional=True).lower()
+    assert "optional" in _field_prompt("DISCORD_WEBHOOK_URL", optional=True).lower()
+
+
+def test_run_setup_allows_blank_calendar_and_discord(tmp_path, capsys):
+    repo = tmp_path
+    examples = repo / "examples"
+    examples.mkdir()
+    (examples / ".env.example").write_text(
+        "CANVAS_URL=https://your-university.instructure.com\n"
+        "CANVAS_TOKEN=your_canvas_api_token\n"
+        "GOOGLE_SHEET_ID=your_google_sheet_id\n"
+        "GOOGLE_CALENDAR_ID=your_email@gmail.com\n"
+        "DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/your_webhook_id/your_webhook_token\n",
+        encoding="utf-8",
+    )
+    secrets = iter([SECRET, "", ""])
+
+    def secret_fn(_prompt: str) -> str:
+        return next(secrets)
+
+    input_fn = _answers(
+        "https://school.example.edu",
+        "sheet-id-123",
+        "",
+        "",
+        "",
+        "",
+        "",
+        "",
+    )
+    code = run_setup(repo, input_fn=input_fn, secret_fn=secret_fn)
+    assert code == 0
+    text = (repo / ".env").read_text(encoding="utf-8")
+    assert "GOOGLE_SHEET_ID=sheet-id-123" in text
+    assert "# GOOGLE_CALENDAR_ID=" in text
+    assert "GOOGLE_CALENDAR_ID=" not in text.replace("# GOOGLE_CALENDAR_ID=", "")
+    assert "# DISCORD_WEBHOOK_URL=" in text
+    assert f"CANVAS_TOKEN={SECRET}" in text
+    captured = capsys.readouterr().out
+    assert "optional" in captured.lower()
+    assert "SYNC_CALENDAR=0" in captured
+    assert "SYNC_DISCORD=0" in captured
+    assert SECRET not in captured
 
 
 def test_timezone_prompt_is_required_without_a_system_zone(monkeypatch):

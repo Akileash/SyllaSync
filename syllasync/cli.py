@@ -20,9 +20,7 @@ from .config import (
     BASE_DIR,
     CANVAS_TOKEN,
     CANVAS_URL,
-    DISCORD_WEBHOOK_URL,
     EXCEL_FILE_PATH,
-    GOOGLE_CALENDAR_ID,
     GOOGLE_SHEET_ID,
     format_config_report,
     is_placeholder,
@@ -68,17 +66,26 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         "--calendar",
         action="store_true",
-        help="Push assignment due dates to Google Calendar as events.",
+        help=(
+            "Push assignment due dates to Google Calendar. Skipped with a warning "
+            "when GOOGLE_CALENDAR_ID is unset or SYNC_CALENDAR=0."
+        ),
     )
     parser.add_argument(
         "--weekly",
         action="store_true",
-        help="After export, send a Discord digest of tasks due in the next 7 days.",
+        help=(
+            "Send a Discord digest of tasks due in the next 7 days. Skipped with a "
+            "warning when DISCORD_WEBHOOK_URL is unset or SYNC_DISCORD=0."
+        ),
     )
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Enable --google, --calendar, and --weekly together (full pipeline).",
+        help=(
+            "Enable --google, --calendar, and --weekly together. Calendar and Discord "
+            "are skipped when they are not configured."
+        ),
     )
     parser.add_argument(
         "--course",
@@ -139,6 +146,16 @@ def parse_args() -> argparse.Namespace:
         "--uninstall-schedule",
         action="store_true",
         help="Remove the SyllaSync Windows Task Scheduler job.",
+    )
+    parser.add_argument(
+        "--reset",
+        action="store_true",
+        help=(
+            "Remove local setup after confirmation: the Windows scheduled task, "
+            "token.json, syllasync_daily.cmd, local Excel exports, and logs. "
+            ".env, local.env, and credentials.json are deleted only if you agree. "
+            "Does not change the Google Sheet, Calendar, or Discord."
+        ),
     )
     parser.add_argument(
         "--time",
@@ -203,11 +220,11 @@ def estimate_runtime(args: argparse.Namespace, pdf_count: int) -> tuple[int, int
         low += 2
         high += 5
 
-    if args.calendar:
+    if args.calendar and calendar_skip_message() is None:
         low += 3
         high += 6
 
-    if args.weekly:
+    if args.weekly and discord_skip_message() is None:
         low += 1
         high += 2
 
@@ -225,9 +242,15 @@ def print_preflight(args: argparse.Namespace) -> None:
     else:
         steps.append("Local Excel dashboard")
     if args.calendar:
-        steps.append("Google Calendar sync")
+        if calendar_skip_message():
+            steps.append("Google Calendar sync (skipped)")
+        else:
+            steps.append("Google Calendar sync")
     if args.weekly:
-        steps.append("Discord weekly digest")
+        if discord_skip_message():
+            steps.append("Discord weekly digest (skipped)")
+        else:
+            steps.append("Discord weekly digest")
     if args.dry_run:
         steps.append("DRY-RUN (no external writes)")
 
@@ -377,16 +400,82 @@ def google_sheets_ready() -> bool:
 
 
 def google_calendar_ready() -> bool:
-    if not _value_ready(GOOGLE_CALENDAR_ID) or not (BASE_DIR / "credentials.json").is_file():
+    from . import config
+
+    calendar_id = config.GOOGLE_CALENDAR_ID
+    if not _value_ready(calendar_id) or not config.CREDENTIALS_PATH.is_file():
         return False
-    lowered = GOOGLE_CALENDAR_ID.lower()
+    lowered = calendar_id.lower()
     if "calendar.google.com" in lowered or lowered.endswith(".ics") or lowered.startswith("http"):
         return False
     return True
 
 
 def discord_ready() -> bool:
-    return _value_ready(DISCORD_WEBHOOK_URL) and "/api/webhooks/" in DISCORD_WEBHOOK_URL.lower()
+    from . import config
+
+    webhook = config.DISCORD_WEBHOOK_URL
+    return _value_ready(webhook) and "/api/webhooks/" in webhook.lower()
+
+
+def calendar_skip_message() -> str | None:
+    """Why Calendar will not run, or None when it should.
+
+    The sentence names the setting only. It never includes the calendar ID.
+    """
+    from . import config
+
+    if not config.SYNC_CALENDAR:
+        return "Google Calendar skipped: SYNC_CALENDAR=0."
+    if google_calendar_ready():
+        return None
+    if not _value_ready(config.GOOGLE_CALENDAR_ID):
+        return (
+            "Google Calendar skipped: GOOGLE_CALENDAR_ID is missing or still a placeholder."
+        )
+    return (
+        "Google Calendar skipped: GOOGLE_CALENDAR_ID or credentials.json "
+        "is missing or still a placeholder."
+    )
+
+
+def discord_skip_message() -> str | None:
+    """Why Discord will not run, or None when it should.
+
+    The sentence never includes the webhook URL.
+    """
+    from . import config
+
+    if not config.SYNC_DISCORD:
+        return "Discord skipped: SYNC_DISCORD=0. The webhook was not logged."
+    if discord_ready():
+        return None
+    return (
+        "Discord skipped: DISCORD_WEBHOOK_URL is missing or still a placeholder. "
+        "The URL was not logged."
+    )
+
+
+def env_requirements(args: argparse.Namespace) -> dict[str, bool]:
+    """Hard requirements for this invocation.
+
+    Calendar and Discord are optional. They are required only when that step
+    is requested, its SYNC_* flag is on, and a non-placeholder value is set,
+    so a bad value is still reported. A blank value is a warning and the step
+    is skipped.
+    """
+    from . import config
+
+    return {
+        "require_google": bool(args.google),
+        "require_calendar": bool(
+            args.calendar and config.SYNC_CALENDAR and _value_ready(config.GOOGLE_CALENDAR_ID)
+        ),
+        "require_discord": bool(
+            args.weekly and config.SYNC_DISCORD and _value_ready(config.DISCORD_WEBHOOK_URL)
+        ),
+        "require_canvas": not bool(args.syllabus_only),
+    }
 
 
 def _in_memory_frame(canvas_data: list, syllabus_data: list, *, dry_run: bool = True):
@@ -414,6 +503,16 @@ def calendar_prune_enabled(*, canvas_failed: bool, sheet_degraded: bool) -> bool
 def main() -> None:
     configure_stdio()
     args = apply_all_flag(parse_args())
+
+    if args.reset:
+        from .local_reset import run_reset
+
+        raise SystemExit(
+            run_reset(
+                Path(__file__).resolve().parent.parent,
+                task_name=args.task_name,
+            )
+        )
 
     if args.setup:
         from .setup_wizard import run_setup
@@ -447,22 +546,24 @@ def main() -> None:
 
     if not args.check:
         warn_if_tzdata_old()
+    reqs = env_requirements(args)
     if args.check:
         issues = validate_env(
-            require_discord=args.weekly,
-            require_google=args.google,
-            require_calendar=args.calendar,
-            require_canvas=not args.syllabus_only,
+            require_discord=reqs["require_discord"],
+            require_google=reqs["require_google"],
+            require_calendar=reqs["require_calendar"],
+            require_canvas=reqs["require_canvas"],
             strict=False,
         )
         print(format_config_report(issues))
         raise SystemExit(1 if any(issue.level == "error" for issue in issues) else 0)
+    live = not args.dry_run
     issues = validate_env(
-        require_discord=args.weekly and not args.dry_run,
-        require_google=args.google and not args.dry_run,
-        require_calendar=args.calendar and not args.dry_run,
-        require_canvas=not args.syllabus_only and not args.dry_run,
-        strict=not args.dry_run,
+        require_discord=reqs["require_discord"] and live,
+        require_google=reqs["require_google"] and live,
+        require_calendar=reqs["require_calendar"] and live,
+        require_canvas=reqs["require_canvas"] and live,
+        strict=live,
     )
     if args.dry_run and any(issue.level == "error" for issue in issues):
         print(format_config_report(issues))
@@ -633,22 +734,18 @@ def main() -> None:
     if args.calendar:
         print("[3/4] Google Calendar sync...")
         logger.info("Step 3/4 — Google Calendar sync")
-        from .google_calendar_module import (
-            GoogleCalendarPermissionError,
-            push_to_google_calendar,
-        )
-
-        if df is None:
+        skip_calendar = calendar_skip_message()
+        if skip_calendar:
+            logger.warning("%s", skip_calendar)
+            print(f"      {skip_calendar}")
+        elif df is None:
             print("      Calendar skipped because there is no assignment table to sync.")
             failures.append("Google Calendar")
-        elif not google_calendar_ready():
-            print(
-                "      Google Calendar skipped "
-                "(GOOGLE_CALENDAR_ID or credentials.json missing or still a placeholder)."
-            )
-            if not args.dry_run:
-                failures.append("Google Calendar")
         else:
+            from .google_calendar_module import (
+                GoogleCalendarPermissionError,
+                push_to_google_calendar,
+            )
             prune = calendar_prune_enabled(
                 canvas_failed=canvas_failed, sheet_degraded=sheet_degraded
             )
@@ -683,16 +780,13 @@ def main() -> None:
     if args.weekly:
         print("[4/4] Discord weekly digest...")
         logger.info("Step 4/4 — Discord weekly digest")
-        if df is None:
+        skip_discord = discord_skip_message()
+        if skip_discord:
+            logger.warning("%s", skip_discord)
+            print(f"      {skip_discord}")
+        elif df is None:
             print("      Discord skipped because there is no assignment table.")
             failures.append("Discord")
-        elif not discord_ready():
-            print(
-                "      Discord skipped "
-                "(DISCORD_WEBHOOK_URL missing or still a placeholder). The URL was not logged."
-            )
-            if not args.dry_run:
-                failures.append("Discord")
         else:
             try:
                 send_weekly_digest(df, dry_run=args.dry_run)

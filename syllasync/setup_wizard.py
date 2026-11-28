@@ -21,7 +21,13 @@ SECRET_KEYS = frozenset(
     {"CANVAS_TOKEN", "GEMINI_API_KEY", "DISCORD_WEBHOOK_URL"}
 )
 OPTIONAL_KEYS = frozenset(
-    {"DISCORD_WEBHOOK_URL", "GEMINI_API_KEY", "TERM_YEAR", "GEMINI_MODEL"}
+    {
+        "GOOGLE_CALENDAR_ID",
+        "DISCORD_WEBHOOK_URL",
+        "GEMINI_API_KEY",
+        "TERM_YEAR",
+        "GEMINI_MODEL",
+    }
 )
 _EXAMPLE_MARKERS = (
     "your_",
@@ -298,6 +304,11 @@ def run_setup(
 
     out("SyllaSync setup. Answers go into .env only.")
     out("credentials.json is not changed. Secret values are not printed.")
+    out(
+        "Google Calendar and Discord are optional. Leave them blank to sync "
+        "the Sheet only. Set SYNC_CALENDAR=0 or SYNC_DISCORD=0 to turn either "
+        "one off even when its value is set."
+    )
 
     if env_path.is_file():
         template = env_path.read_text(encoding="utf-8-sig")

@@ -45,9 +45,9 @@ python main.py --setup
 
 Or copy `examples/.env.example` to `.env` and edit it (UTF-8). Never commit real values.
 
-Required for `--all`: `CANVAS_URL`, `CANVAS_TOKEN`, `GOOGLE_SHEET_ID`, `GOOGLE_CALENDAR_ID`, `DISCORD_WEBHOOK_URL`
+Required for a live `--all`: `CANVAS_URL`, `CANVAS_TOKEN`, `GOOGLE_SHEET_ID`
 
-Optional: `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_COURSES`, `LOCAL_TIMEZONE` (unset uses this computer's timezone), `TERM_YEAR`, `CANVAS_PAST_DUE_DAYS`, `EXCEL_FILE_PATH`, `SYNC_GRADES`, `STALE_YEAR_POLICY`, `SYLLABUS_OCR`, `SHEET_TAB_NAME`, `SHEET_DATA_START_ROW`, `SHEET_META_TAB_NAME`
+Optional: `GOOGLE_CALENDAR_ID`, `DISCORD_WEBHOOK_URL`, `SYNC_CALENDAR`, `SYNC_DISCORD`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_COURSES`, `LOCAL_TIMEZONE` (unset uses this computer's timezone), `TERM_YEAR`, `CANVAS_PAST_DUE_DAYS`, `EXCEL_FILE_PATH`, `SYNC_GRADES`, `STALE_YEAR_POLICY`, `SYLLABUS_OCR`, `SHEET_TAB_NAME`, `SHEET_DATA_START_ROW`, `SHEET_META_TAB_NAME`
 
 `local.env` overrides `.env`. Fill sections in `schedule.json`. Scanned syllabi with no text layer are skipped and Gemini is not called on blank input. `SYLLABUS_OCR=1` can try Tesseract if `pdf2image` and `pytesseract` are installed; it is off by default and missing tools are skipped.
 
@@ -55,7 +55,7 @@ Optional: `GEMINI_API_KEY`, `GEMINI_MODEL`, `ALLOWED_COURSES`, `LOCAL_TIMEZONE` 
 python main.py --check --all
 ```
 
-Exits 1 on missing or placeholder values. No network calls, no secrets printed. `python main.py --check` only needs Canvas.
+Exits 1 when a required value is missing or still a placeholder. Calendar and Discord are optional: a missing value is a warning, and the run continues. No network calls, no secrets printed. `python main.py --check` only needs Canvas.
 
 ## Running
 
@@ -64,11 +64,11 @@ python main.py --all --dry-run
 python main.py --all
 ```
 
-`--all` writes Sheet, Calendar, and Discord. `--dry-run` previews creates/updates/deletes and writes nothing.
+`--all` writes the Google Sheet. It also updates Calendar and posts the Discord digest when those are configured. If `GOOGLE_CALENDAR_ID` or `DISCORD_WEBHOOK_URL` is missing, that step is skipped and logged, and the Sheet sync still finishes. `SYNC_CALENDAR=0` or `SYNC_DISCORD=0` turns that step off even when a value is set. `--dry-run` previews creates/updates/deletes and writes nothing.
 
 ## Privacy
 
-`--all` sends assignment titles and due dates to your Google Sheet and Calendar. Canvas grades go in Sheet columns K-M unless you set `SYNC_GRADES=0` (default is on, so nothing changes if you leave it). If `DISCORD_WEBHOOK_URL` is set, the weekly digest posts upcoming course, title, due date, and priority to that webhook. If `GEMINI_API_KEY` is set, extracted syllabus text is sent to Gemini; leave it unset to parse locally.
+`--all` sends assignment titles and due dates to your Google Sheet. Calendar gets those due dates when `GOOGLE_CALENDAR_ID` is set and `SYNC_CALENDAR` is not `0`. Canvas grades go in Sheet columns K-M unless you set `SYNC_GRADES=0` (default is on, so nothing changes if you leave it). If `DISCORD_WEBHOOK_URL` is set and `SYNC_DISCORD` is not `0`, the weekly digest posts upcoming course, title, due date, and priority to that webhook. If `GEMINI_API_KEY` is set, extracted syllabus text is sent to Gemini; leave it unset to parse locally.
 
 Secrets stay in `.env`, `local.env`, `credentials.json`, and `token.json` on this machine. Those files are gitignored. `--check` and the logs print variable names only, never the values. You can set the same names as environment variables instead of putting them in a file (`.env` will not overwrite ones already set).
 
@@ -113,7 +113,7 @@ Hide items by `task_id`:
 
 ## Scheduling
 
-Daily `main.py --all` at 18:00, logged to `logs/daily_sync.log`.
+Daily `main.py --all` at 18:00, logged to `logs/daily_sync.log`. Calendar and Discord are skipped when they are not configured, so a Sheet-only setup still completes.
 
 ### Windows
 
@@ -137,6 +137,18 @@ Use `--task-name` to change the task name.
 On macOS, save the printed plist under `~/Library/LaunchAgents/` and `launchctl load` it. On Linux, save the printed unit and timer under `~/.config/systemd/user/` and run `systemctl --user enable --now syllasync.timer`.
 
 Or leave a process running: `python main.py --daemon --time 18:00`.
+
+## Reset local setup
+
+```powershell
+python main.py --reset
+```
+
+`--reset` lists what it will remove and asks before deleting anything. A blank answer cancels. After you confirm, it removes generated local files (`token.json`, `syllasync_daily.cmd`, local Excel exports, and `logs/`) and, on Windows, the Task Scheduler job this tool installed. macOS and Linux schedules are not installed by this tool, so nothing is removed from cron, launchd, or systemd.
+
+`.env`, `local.env`, and `credentials.json` are listed separately and deleted only if you explicitly agree.
+
+`--reset` does not change the Google Sheet, does not delete Calendar events, and does not call Discord. It does not print secret values. `schedule.json`, syllabus PDFs, and your override lists are left in place.
 
 ## License
 
