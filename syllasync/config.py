@@ -158,8 +158,77 @@ def parse_stale_year_policy(value: object, *, warn: bool = False) -> str:
 # shift coerces the year the same way syllabus dates are, unless a pin exists.
 STALE_YEAR_POLICY = parse_stale_year_policy(os.getenv("STALE_YEAR_POLICY"), warn=True)
 
-# Local timezone for Calendar timed events / Discord windows
-LOCAL_TIMEZONE = (os.getenv("LOCAL_TIMEZONE") or "America/Edmonton").strip()
+# Zones whose clock is wrong after 2026-11-01 when tzdata is older than 2026.5.
+# America/Edmonton is Alberta. Canada/Mountain is the legacy link to that zone.
+ALBERTA_TZDATA_ZONES = frozenset({"America/Edmonton", "Canada/Mountain"})
+
+
+def _valid_iana_zone(name: str) -> bool:
+    text = (name or "").strip()
+    if not text:
+        return False
+    try:
+        from zoneinfo import ZoneInfo
+
+        ZoneInfo(text)
+        return True
+    except Exception:
+        return False
+
+
+def system_timezone_name() -> str | None:
+    """Return this computer's IANA timezone, or None when it cannot be determined."""
+    from datetime import datetime
+
+    candidates: list[str] = []
+    try:
+        import tzlocal
+
+        getter = getattr(tzlocal, "get_localzone_name", None)
+        if callable(getter):
+            candidates.append(str(getter() or ""))
+    except Exception:
+        pass
+    try:
+        key = getattr(datetime.now().astimezone().tzinfo, "key", None)
+        if isinstance(key, str):
+            candidates.append(key)
+    except Exception:
+        pass
+    tz_env = os.environ.get("TZ", "").strip()
+    if tz_env:
+        candidates.append(tz_env)
+    try:
+        parts = Path("/etc/localtime").resolve().parts
+        if "zoneinfo" in parts:
+            candidates.append("/".join(parts[parts.index("zoneinfo") + 1 :]))
+    except OSError:
+        pass
+
+    seen: set[str] = set()
+    for name in candidates:
+        text = name.strip()
+        if not text or text in seen:
+            continue
+        seen.add(text)
+        if _valid_iana_zone(text):
+            return text
+    return None
+
+
+def resolve_local_timezone(explicit: str | None = None) -> str:
+    """Use LOCAL_TIMEZONE when it is set; otherwise the system zone, or ''."""
+    if explicit is None:
+        explicit = os.getenv("LOCAL_TIMEZONE")
+    text = str(explicit or "").strip()
+    if text:
+        return text
+    return system_timezone_name() or ""
+
+
+# Local timezone for Calendar timed events / Discord windows.
+# An explicit LOCAL_TIMEZONE value wins over the system zone.
+LOCAL_TIMEZONE = resolve_local_timezone()
 
 
 def infer_term_year(today: date | None = None) -> int:
@@ -252,12 +321,15 @@ def tzdata_is_old(installed: str | None = None) -> bool:
 
 
 def tzdata_warning_message() -> str | None:
+    """Warn only when the active zone is an Alberta zone that needs tzdata 2026.5."""
+    if LOCAL_TIMEZONE not in ALBERTA_TZDATA_ZONES:
+        return None
     if not tzdata_is_old():
         return None
     installed = installed_tzdata_version() or "not installed"
     return (
         f"tzdata {installed} is older than {MIN_TZDATA_VERSION}. "
-        "America/Edmonton is wrong after 2026-11-01 because Alberta stays on "
+        f"{LOCAL_TIMEZONE} is wrong after 2026-11-01 because Alberta stays on "
         "UTC-6. Run: pip install \"tzdata>=2026.5\""
     )
 

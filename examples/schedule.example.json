@@ -2,7 +2,7 @@
   "term": "Fall YYYY",
   "institution": "Your University",
   "timezone": "America/Edmonton",
-  "notes": "Copy to schedule.json and fill in your lecture/lab/seminar sections.",
+  "notes": "Copy to schedule.json and fill in your lecture/lab/seminar sections. The timezone value above is an example (America/Edmonton), not a default.",
   "sections": [
     {
       "course": "COURSE 101",

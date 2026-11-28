@@ -14,6 +14,7 @@ import re
 from collections.abc import Callable
 from pathlib import Path
 
+from .config import system_timezone_name
 from .google_auth import AUTH_OAUTH, AUTH_SERVICE_ACCOUNT, credentials_kind
 
 SECRET_KEYS = frozenset(
@@ -186,7 +187,10 @@ def _field_prompt(name: str, *, optional: bool) -> str:
     if name == "TERM_YEAR":
         return f"{label}, blank to infer: "
     if name == "LOCAL_TIMEZONE":
-        return f"{label} [America/Edmonton]: "
+        detected = system_timezone_name()
+        if detected:
+            return f"{label} [{detected}]: "
+        return f"{label} (required): "
     if name == "SHEET_TAB_NAME":
         return f"{label} [Masterlist]: "
     if name == "SHEET_DATA_START_ROW":
@@ -227,7 +231,14 @@ def collect_values(
             raw = _ask(prompt, input_fn)
         if not raw:
             if name == "LOCAL_TIMEZONE" and not current:
-                result[name] = "America/Edmonton"
+                detected = system_timezone_name()
+                if detected:
+                    result[name] = detected
+                else:
+                    while not raw:
+                        print_fn(f"{name} is required.")
+                        raw = _ask(prompt, input_fn)
+                    result[name] = raw
             elif name == "SHEET_TAB_NAME" and not current:
                 result[name] = "Masterlist"
             elif name == "SHEET_DATA_START_ROW" and not current:
@@ -321,6 +332,10 @@ def run_setup(
         "sheet (SHEET_DATA_START_ROW=2, headers in row 1). Missing tabs are "
         "not created automatically."
     )
+
+    from .sheet_template_patch import patch_user_sheet
+
+    out(patch_user_sheet(repo / "credentials.json", values.get("GOOGLE_SHEET_ID", "")))
 
     out("Next: python main.py --check --all")
     out("Then preview with: python main.py --all --dry-run")
