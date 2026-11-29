@@ -1,0 +1,44 @@
+name: Bug report
+description: Something SyllaSync did wrong. Do not include secrets, grades, or real syllabi.
+title: "[Bug]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Setup questions belong in [Discussions Q&A](https://github.com/Akileash/SyllaSync/discussions/categories/q-a).
+        Security reports belong in a [private advisory](https://github.com/Akileash/SyllaSync/security/advisories/new).
+
+        Do not paste tokens, webhook URLs, `credentials.json`, `token.json`, `.env` values, grades, or real syllabus text.
+        `python main.py --check` prints variable names only and is safe to paste.
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened
+      description: What you expected, and what you saw instead. No secrets or real course content.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Commands you ran, with secret values removed. Example `python main.py --all --dry-run`.
+      placeholder: |
+        1. python main.py --check
+        2. python main.py --all --dry-run
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: Operating system and Python version.
+      placeholder: Windows 11, Python 3.12
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Before you submit
+      options:
+        - label: I did not include tokens, webhook URLs, credential files, grades, or real syllabi.
+          required: true

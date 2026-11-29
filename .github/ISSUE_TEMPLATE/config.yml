@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Setup question (Discussions Q&A)
+    url: https://github.com/Akileash/SyllaSync/discussions/categories/q-a
+    about: Ask how to set SyllaSync up in Discussions. Do not paste tokens, grades, or real syllabi.
+  - name: Report a vulnerability privately
+    url: https://github.com/Akileash/SyllaSync/security/advisories/new
+    about: Token handling and other security reports stay off the public issue tracker.
