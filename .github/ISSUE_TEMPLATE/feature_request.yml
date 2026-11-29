@@ -1,0 +1,42 @@
+name: Feature request
+description: Suggest a change. Questions about setup belong in Discussions.
+title: "[Feature]: "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        "How do I set this up?" belongs in [Discussions Q&A](https://github.com/Akileash/SyllaSync/discussions/categories/q-a).
+
+        Do not paste tokens, grades, or real syllabi. If this idea would send data off the machine, say so in plain language. [PRIVACY.md](https://github.com/Akileash/SyllaSync/blob/main/PRIVACY.md) has to be updated in the same pull request as that change.
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem
+      description: What is awkward or missing today?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal
+      description: What should SyllaSync do instead?
+    validations:
+      required: true
+  - type: dropdown
+    id: data-leaves
+    attributes:
+      label: Would this send new data off the computer?
+      description: Canvas, Google, Discord, Gemini, or any other host.
+      options:
+        - "No"
+        - "Yes, and PRIVACY.md would need an update"
+        - "Not sure"
+    validations:
+      required: true
+  - type: checkboxes
+    id: safety
+    attributes:
+      label: Before you submit
+      options:
+        - label: I did not include tokens, webhook URLs, credential files, grades, or real syllabi.
+          required: true

@@ -153,3 +153,13 @@ python main.py --reset
 ## License
 
 Released under the [MIT License](LICENSE). Copyright (c) 2026 Akileash Saravanan.
+
+## Community and privacy
+
+- [Contributing](CONTRIBUTING.md)
+- [Code of conduct](CODE_OF_CONDUCT.md)
+- [Security](SECURITY.md)
+- [Privacy](PRIVACY.md) — what is read, stored, and sent
+- Setup questions: [Discussions Q&A](https://github.com/Akileash/SyllaSync/discussions/categories/q-a)
+
+Do not put tokens, grades, or real syllabi in issues, pull requests, or discussions. Vulnerability reports go through [GitHub Security Advisories](https://github.com/Akileash/SyllaSync/security/advisories/new).
