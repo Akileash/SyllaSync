@@ -764,9 +764,9 @@ def push_from_records(
         existing_df = load_from_google_sheet(dry_run=dry_run)
 
     merged = merge_tracker(existing_df, incoming, dry_run=dry_run)
+    diff = preview_sheets_diff(existing_df, merged)
 
     if dry_run:
-        diff = preview_sheets_diff(existing_df, merged)
         print(
             f"      [dry-run] Sheets diff: "
             f"+{len(diff['task_ids_added'])} "
@@ -778,4 +778,11 @@ def push_from_records(
         for tid in diff["task_ids_removed"][:10]:
             print(f"        - {tid}")
 
-    return push_to_google_sheet(merged, dry_run=dry_run)
+    result = push_to_google_sheet(merged, dry_run=dry_run)
+    from .run_history import attach_counts, due_map, item_counts
+
+    attach_counts(
+        result,
+        item_counts(due_map(existing_df), due_map(merged), int(stats.discarded)),
+    )
+    return result
