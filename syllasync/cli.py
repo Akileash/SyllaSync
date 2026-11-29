@@ -27,6 +27,7 @@ from .config import (
     validate_env,
     warn_if_tzdata_old,
 )
+from .run_history import PipelineRun, run_status
 from .safe_text import configure_stdio, redact_text
 from .course_utils import parse_allowed_courses
 from .discord_module import send_weekly_digest
@@ -132,6 +133,15 @@ def parse_args() -> argparse.Namespace:
         help=(
             "Report missing or placeholder configuration and exit. "
             "Does not call Canvas, Google, Gemini, or Discord, and does not print secret values."
+        ),
+    )
+    parser.add_argument(
+        "--status",
+        action="store_true",
+        help=(
+            "Print recent runs, the last success, and config health "
+            "(Canvas, Sheet, Calendar, Discord), then exit. "
+            "Exit code is 1 when the last run failed. Does not print secrets."
         ),
     )
     parser.add_argument(
@@ -276,6 +286,7 @@ def fetch_all_data(
     *,
     allow_partial: bool,
     syllabus_only: bool,
+    tracker: PipelineRun | None = None,
 ) -> tuple[list, list, bool]:
     """
     Fetch Canvas and syllabus records.
@@ -293,10 +304,10 @@ def fetch_all_data(
             canvas_data = fetch_canvas_assignments()
         except CanvasFetchError as exc:
             canvas_failed = True
-            logger.error("Canvas fetch failed loudly: %s", exc)
+            logger.error("Canvas fetch failed loudly: %s", redact_text(exc))
             if not allow_partial:
                 print(
-                    f"[ERROR] Canvas outage / auth failure: {exc}\n"
+                    f"[ERROR] Canvas outage / auth failure: {redact_text(exc)}\n"
                     "        Aborting downstream writes to avoid incomplete Sheets/"
                     "Calendar sync. Re-run with --allow-partial or --syllabus-only "
                     "to proceed with degraded data."
@@ -305,17 +316,28 @@ def fetch_all_data(
             logger.warning(
                 "Continuing with empty Canvas data (--allow-partial / --syllabus-only)."
             )
-            print(f"      Warning: Canvas failed ({exc}); continuing with partial data.")
+            print(
+                f"      Warning: Canvas failed ({redact_text(exc)}); "
+                "continuing with partial data."
+            )
+            if tracker is not None:
+                tracker.warn(f"Canvas failed; continued with partial data. {exc}")
             canvas_data = []
         except Exception as exc:
             # Unexpected errors also fail loud unless partial allowed
             canvas_failed = True
-            logger.error("Canvas fetch failed: %s", exc)
+            logger.error("Canvas fetch failed: %s", redact_text(exc))
             if not allow_partial:
-                raise CanvasFetchError(str(exc)) from exc
+                raise CanvasFetchError(redact_text(exc)) from exc
+            if tracker is not None:
+                tracker.warn(f"Canvas failed; continued with partial data. {exc}")
             canvas_data = []
 
     if STALE_YEAR_WARNINGS:
+        if tracker is not None:
+            tracker.warn(
+                f"{len(STALE_YEAR_WARNINGS)} Canvas assignment(s) have a stale-year due date."
+            )
         print(
             f"      Warning: {len(STALE_YEAR_WARNINGS)} Canvas assignment(s) have a "
             "stale-year due date (not converted):"
@@ -329,7 +351,9 @@ def fetch_all_data(
     try:
         syllabus_data = fetch_syllabus_assignments()
     except Exception as exc:
-        logger.error("Syllabus parsing failed: %s", exc)
+        logger.error("Syllabus parsing failed: %s", redact_text(exc))
+        if tracker is not None:
+            tracker.fail("parse", exc)
         syllabus_data = []
 
     if not syllabus_only:
@@ -339,7 +363,9 @@ def fetch_all_data(
         try:
             announcement_rows = fetch_canvas_announcement_exams()
         except Exception as exc:  # noqa: BLE001
-            logger.warning("Canvas announcement scan failed: %s", exc)
+            logger.warning("Canvas announcement scan failed: %s", redact_text(exc))
+            if tracker is not None:
+                tracker.warn(f"Canvas announcement scan failed: {exc}")
             announcement_rows = []
         if announcement_rows:
             print(f"      Announcements: {len(announcement_rows)} exam date(s) found.")
@@ -519,6 +545,9 @@ def main() -> None:
 
         raise SystemExit(run_setup(Path(__file__).resolve().parent.parent))
 
+    if args.status:
+        raise SystemExit(run_status())
+
     # Early schedule dispatch: install/uninstall exit; daemon loops.
     if args.install_schedule or args.uninstall_schedule or args.daemon:
         from .schedule_installer import (
@@ -544,6 +573,30 @@ def main() -> None:
         )
         return
 
+    session = PipelineRun(dry_run=bool(args.dry_run))
+    try:
+        code = _sync_main(args, session)
+    finally:
+        session.close()
+    if code:
+        raise SystemExit(code)
+
+
+def _config_step(name: str) -> str:
+    """Map a config key to a pipeline step name for failure alerts."""
+    key = name.upper()
+    if "CANVAS" in key:
+        return "Canvas"
+    if "CALENDAR" in key:
+        return "Calendar"
+    if "DISCORD" in key:
+        return "Discord"
+    if any(token in key for token in ("SHEET", "CREDENTIAL", "EXCEL", "GOOGLE")):
+        return "Sheet"
+    return "Canvas"
+
+
+def _sync_main(args: argparse.Namespace, session: PipelineRun) -> int:
     if not args.check:
         warn_if_tzdata_old()
     reqs = env_requirements(args)
@@ -563,16 +616,25 @@ def main() -> None:
         require_google=reqs["require_google"] and live,
         require_calendar=reqs["require_calendar"] and live,
         require_canvas=reqs["require_canvas"] and live,
-        strict=live,
+        strict=False,
     )
+    if live:
+        session.note_schedule_gap()
     if args.dry_run and any(issue.level == "error" for issue in issues):
         print(format_config_report(issues))
         print(
             "[INFO] Dry-run will skip live services that are not configured. "
             "Nothing is written to Sheets, Calendar, or Discord."
         )
+    elif live and any(issue.level == "error" for issue in issues):
+        for issue in issues:
+            if issue.level == "error":
+                session.fail(_config_step(issue.name), issue.message)
+        print(format_config_report(issues), file=sys.stderr)
+        sys.exit(1)
 
     started = time.perf_counter()
+    session.started = started
     print_preflight(args)
 
     allowed_courses = parse_allowed_courses(ALLOWED_COURSES)
@@ -608,6 +670,10 @@ def main() -> None:
     skip_canvas = bool(args.syllabus_only)
     if not skip_canvas and not canvas_ready():
         if not args.dry_run:
+            session.fail(
+                "Canvas",
+                "CANVAS_URL or CANVAS_TOKEN is missing or still a placeholder.",
+            )
             print(
                 "[ERROR] CANVAS_URL or CANVAS_TOKEN is missing or still a placeholder. "
                 "Run: python main.py --check"
@@ -632,26 +698,37 @@ def main() -> None:
                 )
                 print(f"      Downloaded {len(downloaded)} PDF(s) from Canvas.")
         except CanvasFetchError as exc:
-            logger.error("Canvas syllabus download failed: %s", exc)
+            logger.error("Canvas syllabus download failed: %s", redact_text(exc))
             if not (args.allow_partial or args.dry_run):
-                print(f"[ERROR] Canvas syllabus download failed: {exc}")
+                session.fail("Canvas", exc)
+                print(f"[ERROR] Canvas syllabus download failed: {redact_text(exc)}")
                 sys.exit(1)
-            print(f"      Warning: syllabus download failed ({exc})")
+            print(f"      Warning: syllabus download failed ({redact_text(exc)})")
+            if not args.dry_run:
+                session.warn(f"Canvas syllabus download failed: {exc}")
         except Exception as exc:
-            logger.warning("Canvas syllabus download failed: %s", exc)
-            print(f"      Warning: syllabus download failed ({exc})")
+            logger.warning("Canvas syllabus download failed: %s", redact_text(exc))
+            print(f"      Warning: syllabus download failed ({redact_text(exc)})")
+            if not args.dry_run:
+                session.warn(f"Canvas syllabus download failed: {exc}")
 
     try:
         canvas_data, syllabus_data, canvas_failed = fetch_all_data(
             allow_partial=args.allow_partial or args.dry_run,
             syllabus_only=skip_canvas,
+            tracker=None if args.dry_run else session,
         )
         if skip_canvas:
             canvas_failed = True
-    except CanvasFetchError:
+    except CanvasFetchError as exc:
+        session.fail("Canvas", exc)
         sys.exit(1)
 
     if SYLLABUS_PARSE_ISSUES:
+        if not args.dry_run:
+            session.warn(
+                f"{len(SYLLABUS_PARSE_ISSUES)} syllabus file(s) could not be read fully."
+            )
         print(
             f"      Warning: {len(SYLLABUS_PARSE_ISSUES)} syllabus file(s) could not be read fully:"
         )
@@ -705,6 +782,8 @@ def main() -> None:
         logger.error("Google Sheets export failed: %s", message)
         print(f"[ERROR] Google Sheets: {message}")
         print("        Calendar and Discord will still run if they can.")
+        if not args.dry_run:
+            session.fail("Sheet", message)
         failures.append("Google Sheets")
         sheet_degraded = True
         try:
@@ -718,6 +797,7 @@ def main() -> None:
         logger.error("%s export failed: %s", target, message)
         print(f"[ERROR] {target} export failed: {message}")
         if not args.dry_run:
+            session.fail("Sheet", message)
             failures.append(target)
             if not args.allow_partial:
                 sys.exit(1)
@@ -727,6 +807,11 @@ def main() -> None:
         except Exception as merge_exc:  # noqa: BLE001
             logger.error("In-memory merge failed: %s", redact_text(merge_exc))
             df = None
+
+    if df is not None and not args.dry_run:
+        attrs = getattr(df, "attrs", None)
+        if isinstance(attrs, dict):
+            session.apply_sheet_counts(attrs.get("syllasync_counts"))
 
     # ------------------------------------------------------------------
     # 3. Google Calendar Sync (--calendar)
@@ -738,9 +823,16 @@ def main() -> None:
         if skip_calendar:
             logger.warning("%s", skip_calendar)
             print(f"      {skip_calendar}")
+            if not args.dry_run:
+                session.warn(skip_calendar)
         elif df is None:
             print("      Calendar skipped because there is no assignment table to sync.")
             failures.append("Google Calendar")
+            if not args.dry_run:
+                session.fail(
+                    "Calendar",
+                    "Calendar skipped because there is no assignment table to sync.",
+                )
         else:
             from .google_calendar_module import (
                 GoogleCalendarPermissionError,
@@ -759,17 +851,21 @@ def main() -> None:
                     f"{counts.get('unchanged', 0)} unchanged, "
                     f"{counts.get('deleted', 0)} deleted"
                 )
+                if not args.dry_run:
+                    session.apply_calendar_counts(counts)
             except GoogleCalendarPermissionError as exc:
                 logger.error("Google Calendar permission error: %s", redact_text(exc))
                 print(f"[ERROR] Google Calendar: {redact_text(exc)}")
                 failures.append("Google Calendar")
                 if not args.dry_run:
+                    session.fail("Calendar", exc)
                     sys.exit(1)
             except Exception as exc:  # noqa: BLE001
                 logger.error("Google Calendar sync failed: %s", redact_text(exc))
                 print(f"[ERROR] Google Calendar sync failed: {redact_text(exc)}")
                 failures.append("Google Calendar")
                 if not args.dry_run:
+                    session.fail("Calendar", exc)
                     sys.exit(1)
     else:
         print("[3/4] Google Calendar sync... skipped (pass --calendar)")
@@ -784,9 +880,13 @@ def main() -> None:
         if skip_discord:
             logger.warning("%s", skip_discord)
             print(f"      {skip_discord}")
+            if not args.dry_run:
+                session.warn(skip_discord)
         elif df is None:
             print("      Discord skipped because there is no assignment table.")
             failures.append("Discord")
+            if not args.dry_run:
+                session.fail("Discord", "Discord skipped because there is no assignment table.")
         else:
             try:
                 send_weekly_digest(df, dry_run=args.dry_run)
@@ -799,14 +899,22 @@ def main() -> None:
                 print(f"[ERROR] Discord digest failed: {redact_text(exc)}")
                 failures.append("Discord")
                 if not args.dry_run:
+                    session.fail("Discord", exc)
                     sys.exit(1)
     else:
         print("[4/4] Discord weekly digest... skipped (pass --weekly)")
 
     elapsed = time.perf_counter() - started
+    if session.status != "success" and not args.dry_run:
+        print(f"\n[FAILED] Pipeline finished in {elapsed:.1f} seconds.\n")
+        logger.error("Sylla Sync failed in %.1f seconds.", elapsed)
+        session.finished = True
+        sys.exit(1)
     status = "DRY-RUN complete" if args.dry_run else "SUCCESS"
     print(f"\n[{status}] Pipeline finished in {elapsed:.1f} seconds!\n")
     logger.info("Sylla Sync complete in %.1f seconds (dry_run=%s).", elapsed, args.dry_run)
+    session.finished = True
+    return 0
 
 
 if __name__ == "__main__":

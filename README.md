@@ -62,9 +62,14 @@ Exits 1 when a required value is missing or still a placeholder. Calendar and Di
 ```powershell
 python main.py --all --dry-run
 python main.py --all
+python main.py --status
 ```
 
 `--all` writes the Google Sheet. It also updates Calendar and posts the Discord digest when those are configured. If `GOOGLE_CALENDAR_ID` or `DISCORD_WEBHOOK_URL` is missing, that step is skipped and logged, and the Sheet sync still finishes. `SYNC_CALENDAR=0` or `SYNC_DISCORD=0` turns that step off even when a value is set. `--dry-run` previews creates/updates/deletes and writes nothing.
+
+`--status` prints the last few runs, the last successful run, and whether Canvas, the Sheet, Calendar, and Discord are configured. It does not call those services and does not print tokens or webhook URLs. The exit code is 1 when the last run failed.
+
+Each live run appends one line to `logs/run_history.jsonl` (time, duration, items added, updated, and skipped, warnings, and errors). The file rotates and stays in `logs/`, which is gitignored. If a run fails, or the last success is more than 26 hours old, SyllaSync sends one short alert: a Discord message when Discord is configured, otherwise a line in `logs/alerts.log` and a desktop notification when the system has one. `--status` sends that alert too when it is still due. A streak of failures sends it once; the next success clears it.
 
 ## Privacy
 
@@ -113,7 +118,7 @@ Hide items by `task_id`:
 
 ## Scheduling
 
-Daily `main.py --all` at 18:00, logged to `logs/daily_sync.log`. Calendar and Discord are skipped when they are not configured, so a Sheet-only setup still completes.
+Daily `main.py --all` at 18:00, logged to `logs/daily_sync.log`. Calendar and Discord are skipped when they are not configured, so a Sheet-only setup still completes. A failed run, or a gap of more than 26 hours since the last success, sends the alert described above.
 
 ### Windows
 

@@ -806,6 +806,9 @@ def update_sheet(
         logger.error("Failed to write Excel file: %s", exc)
         raise
 
+    from .run_history import attach_counts, due_map, item_counts
+
+    attach_counts(df, item_counts(due_map(existing), due_map(df), int(stats.discarded)))
     return df
 
 
