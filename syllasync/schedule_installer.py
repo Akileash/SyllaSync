@@ -281,9 +281,9 @@ def format_unix_schedule(
     validate_time(time)
     host = platform if platform is not None else sys.platform
     lines = [
-        "Task Scheduler is Windows-only. Nothing was installed.",
-        "Use cron (or the unit below) to run main.py --all daily,",
-        "appending to logs/daily_sync.log.",
+        "Daily main.py --all can be installed on this system,",
+        "or you can copy one of the snippets below.",
+        "The job appends to logs/daily_sync.log.",
         "",
         "Cron (add with crontab -e):",
         build_cron_line(time=time, python_exe=python_exe, repo_dir=repo_dir),
@@ -345,25 +345,202 @@ def _run_schtasks(argv: list[str]) -> int:
     return int(completed.returncode)
 
 
+def _home_dir(home: str | Path | None) -> Path:
+    return Path(home) if home is not None else Path.home()
+
+
+def launchd_plist_path(home: str | Path | None = None) -> Path:
+    return _home_dir(home) / "Library" / "LaunchAgents" / f"{LAUNCHD_LABEL}.plist"
+
+
+def systemd_user_dir(home: str | Path | None = None) -> Path:
+    return _home_dir(home) / ".config" / "systemd" / "user"
+
+
+def cron_marker() -> str:
+    return "# syllasync-daily"
+
+
+def install_unix_schedule(
+    *,
+    time: str = DEFAULT_TIME,
+    python_exe: str | Path | None = None,
+    repo_dir: str | Path | None = None,
+    platform: str | None = None,
+    home: str | Path | None = None,
+    runner: Callable[..., subprocess.CompletedProcess] | None = None,
+) -> int:
+    """Install a launchd agent (macOS) or a systemd user timer / crontab (Linux)."""
+    validate_time(time)
+    host = platform if platform is not None else sys.platform
+    repo = Path(repo_dir) if repo_dir is not None else _default_repo_dir()
+    (repo / "logs").mkdir(parents=True, exist_ok=True)
+    run = runner or subprocess.run
+
+    if host == "darwin":
+        plist_path = launchd_plist_path(home)
+        plist_path.parent.mkdir(parents=True, exist_ok=True)
+        plist_path.write_text(
+            build_launchd_plist(time=time, python_exe=python_exe, repo_dir=repo),
+            encoding="utf-8",
+        )
+        run(["launchctl", "unload", str(plist_path)], capture_output=True, check=False)
+        loaded = run(
+            ["launchctl", "load", str(plist_path)],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if getattr(loaded, "returncode", 1) != 0:
+            print(
+                f"Wrote {plist_path}, but launchctl load failed. "
+                "Load it yourself with: launchctl load " + str(plist_path),
+                file=sys.stderr,
+            )
+            return int(getattr(loaded, "returncode", 1) or 1)
+        print(f"Installed daily launchd job at {time}. Log: {repo / 'logs' / 'daily_sync.log'}")
+        return 0
+
+    unit_dir = systemd_user_dir(home)
+    systemctl = run(
+        ["systemctl", "--user", "is-system-running"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    systemd_ok = getattr(systemctl, "returncode", 1) in {0, 1}
+    # is-system-running returns 1 for "degraded", which still means systemd is present.
+    if systemd_ok and getattr(systemctl, "returncode", 1) != 127:
+        unit_dir.mkdir(parents=True, exist_ok=True)
+        (unit_dir / f"{SYSTEMD_UNIT_NAME}.service").write_text(
+            build_systemd_service(python_exe=python_exe, repo_dir=repo),
+            encoding="utf-8",
+        )
+        (unit_dir / f"{SYSTEMD_UNIT_NAME}.timer").write_text(
+            build_systemd_timer(time=time),
+            encoding="utf-8",
+        )
+        run(["systemctl", "--user", "daemon-reload"], capture_output=True, check=False)
+        enabled = run(
+            ["systemctl", "--user", "enable", "--now", f"{SYSTEMD_UNIT_NAME}.timer"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if getattr(enabled, "returncode", 1) == 0:
+            print(
+                f"Installed daily systemd user timer at {time}. "
+                f"Log: {repo / 'logs' / 'daily_sync.log'}"
+            )
+            return 0
+
+    line = build_cron_line(time=time, python_exe=python_exe, repo_dir=repo)
+    existing = run(["crontab", "-l"], capture_output=True, text=True, check=False)
+    current = existing.stdout if getattr(existing, "returncode", 1) == 0 else ""
+    kept = [
+        row
+        for row in (current or "").splitlines()
+        if cron_marker() not in row and "main.py --all" not in row
+    ]
+    kept.append(f"{line} {cron_marker()}")
+    payload = "\n".join(kept) + "\n"
+    written = run(
+        ["crontab", "-"],
+        input=payload,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if getattr(written, "returncode", 1) != 0:
+        print("Could not update the crontab. Nothing else was changed.", file=sys.stderr)
+        return int(getattr(written, "returncode", 1) or 1)
+    print(f"Installed daily cron job at {time}. Log: {repo / 'logs' / 'daily_sync.log'}")
+    return 0
+
+
+def uninstall_unix_schedule(
+    *,
+    platform: str | None = None,
+    home: str | Path | None = None,
+    runner: Callable[..., subprocess.CompletedProcess] | None = None,
+) -> int:
+    """Remove the launchd, systemd, or cron job this tool installed. Missing is success."""
+    host = platform if platform is not None else sys.platform
+    run = runner or subprocess.run
+    if host == "darwin":
+        plist_path = launchd_plist_path(home)
+        if plist_path.is_file():
+            run(["launchctl", "unload", str(plist_path)], capture_output=True, check=False)
+            plist_path.unlink()
+            print(f"Removed {plist_path}.")
+        else:
+            print("No SyllaSync launchd job was installed.")
+        return 0
+
+    unit_dir = systemd_user_dir(home)
+    service = unit_dir / f"{SYSTEMD_UNIT_NAME}.service"
+    timer = unit_dir / f"{SYSTEMD_UNIT_NAME}.timer"
+    if service.is_file() or timer.is_file():
+        run(
+            ["systemctl", "--user", "disable", "--now", f"{SYSTEMD_UNIT_NAME}.timer"],
+            capture_output=True,
+            check=False,
+        )
+        for path in (timer, service):
+            if path.is_file():
+                path.unlink()
+        run(["systemctl", "--user", "daemon-reload"], capture_output=True, check=False)
+        print("Removed the SyllaSync systemd user timer.")
+
+    existing = run(["crontab", "-l"], capture_output=True, text=True, check=False)
+    if getattr(existing, "returncode", 1) == 0:
+        current = existing.stdout or ""
+        kept = [row for row in current.splitlines() if cron_marker() not in row]
+        if kept != current.splitlines():
+            payload = ("\n".join(kept) + "\n") if kept else ""
+            run(["crontab", "-"], input=payload, capture_output=True, text=True, check=False)
+            print("Removed the SyllaSync cron line.")
+    if not service.is_file() and not timer.is_file():
+        print("Daily schedule uninstall finished.")
+    return 0
+
+
 def install_schedule(
     time: str = DEFAULT_TIME,
     task_name: str = DEFAULT_TASK_NAME,
     python_exe: str | None = None,
     repo_dir: str | Path | None = None,
+    *,
+    print_only: bool = False,
+    confirm_fn: Callable[[str], str] | None = None,
+    home: str | Path | None = None,
+    runner: Callable[..., subprocess.CompletedProcess] | None = None,
 ) -> int:
-    """Register a daily Task Scheduler job. Windows only; returns the exit code."""
+    """Register a daily job. Windows uses Task Scheduler; macOS and Linux install locally."""
     if sys.platform != "win32":
         try:
-            print(
-                format_unix_schedule(
-                    time=time, python_exe=python_exe, repo_dir=repo_dir
-                ),
-                end="",
+            snippet = format_unix_schedule(
+                time=time, python_exe=python_exe, repo_dir=repo_dir
             )
         except ValueError as exc:
             print(f"Cannot install schedule: {exc}", file=sys.stderr)
             return 2
-        return 0
+        if print_only:
+            print(snippet, end="")
+            return 0
+        ask = confirm_fn or input
+        print(snippet, end="")
+        answer = str(ask("Install this daily schedule now? [y/N]: ") or "").strip().lower()
+        if answer not in {"y", "yes"}:
+            print("Schedule was not installed.")
+            return 0
+        return install_unix_schedule(
+            time=time,
+            python_exe=python_exe,
+            repo_dir=repo_dir,
+            home=home,
+            runner=runner,
+        )
 
     try:
         argv = build_install_command(
@@ -397,14 +574,15 @@ def install_schedule(
     return code
 
 
-def uninstall_schedule(task_name: str = DEFAULT_TASK_NAME) -> int:
-    """Remove a Task Scheduler job. Windows only; returns the exit code."""
+def uninstall_schedule(
+    task_name: str = DEFAULT_TASK_NAME,
+    *,
+    home: str | Path | None = None,
+    runner: Callable[..., subprocess.CompletedProcess] | None = None,
+) -> int:
+    """Remove the daily job this tool installed. Already-absent is success."""
     if sys.platform != "win32":
-        print(
-            "Task Scheduler uninstall is only available on Windows.\n"
-            "Nothing was changed on this system."
-        )
-        return 1
+        return uninstall_unix_schedule(home=home, runner=runner)
 
     argv = build_uninstall_command(task_name=task_name)
     code = _run_schtasks(argv)

@@ -11,7 +11,7 @@ There is no documentation website. The `docs/` folder is files in this repositor
 | Service | Called when | How to turn it off |
 | --- | --- | --- |
 | Your Canvas host (`CANVAS_URL`) | A normal run has `CANVAS_URL` and `CANVAS_TOKEN` set | Unset both, or run `python main.py --syllabus-only` (local PDFs only). `CANVAS_READ_ANNOUNCEMENTS=0` skips announcements. `--skip-canvas-download` skips syllabus PDF downloads and still reads assignments |
-| Google Sheets API | `--google` or `--all`, and `GOOGLE_SHEET_ID` plus `credentials.json` are set | Leave off `--google` / `--all`, or unset `GOOGLE_SHEET_ID`. `--setup` can also patch formulas; skip setup, or run it before `credentials.json` exists |
+| Google Sheets API | `--google` or `--all`, and `GOOGLE_SHEET_ID` plus `credentials.json` are set | Leave off `--google` / `--all`, or unset `GOOGLE_SHEET_ID`. `--setup` can also patch formulas and fill empty class-setup cells; skip setup, or run it before `credentials.json` exists. A live write first copies the data tab to a backup tab unless `SHEET_BACKUP=0` |
 | Google Calendar API | `--calendar` or `--all`, `GOOGLE_CALENDAR_ID` is set, and `SYNC_CALENDAR` is not `0` | `SYNC_CALENDAR=0`, unset `GOOGLE_CALENDAR_ID`, or do not pass `--calendar` |
 | Google OAuth / token endpoint | A Sheets or Calendar call uses `credentials.json` | Do not run Sheets, Calendar, or the setup formula patch. Delete `token.json` with `--reset` if you want the saved OAuth token gone |
 | Discord webhook | `--weekly` or `--all`, `DISCORD_WEBHOOK_URL` is a webhook URL, and `SYNC_DISCORD` is not `0` | `SYNC_DISCORD=0`, unset `DISCORD_WEBHOOK_URL`, or do not pass `--weekly` |
@@ -19,6 +19,10 @@ There is no documentation website. The `docs/` folder is files in this repositor
 | GitHub Releases | Not called. The app has no update check | Nothing to disable. A future check may contact only GitHub Releases, must send no course, grade, token, or identity data, must have an off switch, and must update this file in the same pull request |
 
 `python main.py --check` does not call any of these. It prints setting names, never values.
+
+`python main.py --doctor` runs `--check`, then read-only calls to Canvas, the Sheet, and Calendar or Discord when those are configured. It does not write rows, create events, or post to Discord.
+
+The optional GitHub Actions workflow in `.github/workflows/daily-sync.yml` runs the same sync on GitHub's runners when you enable it in your own copy. Secrets stay in GitHub Actions secrets. Prefer a private repository.
 
 `python main.py --reset` does not call any of these. It does not change the Sheet, Calendar, or Discord.
 
@@ -58,7 +62,7 @@ Sheets scope requested: `https://www.googleapis.com/auth/spreadsheets`. The Driv
 
 Calendar scopes requested: `https://www.googleapis.com/auth/calendar.events` and `https://www.googleapis.com/auth/calendar`. OAuth asks for the Sheets scope and both Calendar scopes together so one `token.json` covers both APIs.
 
-A live Sheet sync reads the data tab (default `Masterlist`) and writes columns A–H and K–M. Columns I and J are not written. The data tab is not created if it is missing. A companion tab (default `SyllaSync_Meta`) is created if it is missing, and it stores task id, course, title, and due date. `--setup` may also read and rewrite specific formula cells on the Grade Tracker and My Classes tabs. It does not print those cells.
+A live Sheet sync reads the data tab (default `Masterlist`) and writes columns A–H and K–M. Columns I and J are not written. The data tab is not created if it is missing. Before that write, SyllaSync copies the data tab to a timestamped backup tab in the same spreadsheet unless `SHEET_BACKUP=0`. Backup tabs stay in your Drive. A companion tab (default `SyllaSync_Meta`) is created if it is missing, and it stores task id, course, title, and due date. `--setup` may also read and rewrite specific formula cells on the Grade Tracker and My Classes tabs, and may fill empty Programming and My Classes cells from `schedule.json` and syllabus text. It does not print those cells.
 
 A Calendar sync lists events from 120 days ago through 730 days ahead so it can find events it created. Google returns that window to the program on your machine. Only events marked as Sylla Sync (the description cites Sylla Sync, or a private property is set) are created, updated, or deleted. Other events are not copied to the Sheet, Discord, or Gemini.
 

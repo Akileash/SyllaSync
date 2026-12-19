@@ -155,6 +155,9 @@ def test_run_setup_creates_env_without_printing_secrets(tmp_path, capsys):
         "",
         "",
         "",
+        "n",
+        "n",
+        "n",
     )
     code = run_setup(repo, input_fn=input_fn, secret_fn=secret_fn)
     assert code == 0
@@ -175,7 +178,7 @@ def test_run_setup_creates_env_without_printing_secrets(tmp_path, capsys):
     assert SECRET not in out
     assert "Wrote .env" in out
     assert "SHEET_DATA_START_ROW" in out
-    assert "python main.py --check --all" in out
+    assert "python main.py --doctor" in out
 
 
 def test_run_setup_keeps_or_overwrites_existing_fields(tmp_path, capsys):
@@ -198,7 +201,7 @@ def test_run_setup_keeps_or_overwrites_existing_fields(tmp_path, capsys):
 
     # keep url, replace token, keep sheet, calendar, webhook, tz, term, grades;
     # new layout fields default on blank
-    input_fn = _answers("y", "n", "y", "y", "y", "y", "y", "y", "", "")
+    input_fn = _answers("y", "n", "y", "y", "y", "y", "y", "y", "", "", "n", "n", "n")
     code = run_setup(repo, input_fn=input_fn, secret_fn=secret_fn)
     assert code == 0
     text = (repo / ".env").read_text(encoding="utf-8")
@@ -232,6 +235,9 @@ def test_run_setup_does_not_create_credentials(tmp_path):
         "n",
         "",
         "",
+        "n",
+        "n",
+        "n",
     )
     secrets = iter(["test-only-token", "", ""])
 
@@ -260,7 +266,7 @@ def test_run_setup_explains_oauth_client_without_printing_secret(tmp_path, capsy
         }
     }
     (repo / "credentials.json").write_text(json.dumps(payload), encoding="utf-8")
-    input_fn = _answers("y", "y", "y", "y", "y", "y", "y", "", "")
+    input_fn = _answers("y", "y", "y", "y", "y", "y", "y", "", "", "n", "n", "n")
     code = run_setup(repo, input_fn=input_fn, secret_fn=lambda _p: "")
     assert code == 0
     captured = capsys.readouterr()
@@ -377,6 +383,9 @@ def test_run_setup_allows_blank_calendar_and_discord(tmp_path, capsys):
         "",
         "",
         "",
+        "n",
+        "n",
+        "n",
     )
     code = run_setup(repo, input_fn=input_fn, secret_fn=secret_fn)
     assert code == 0

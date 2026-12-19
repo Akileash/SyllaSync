@@ -1,0 +1,77 @@
+# Sample daily sync for a fork or private copy.
+# This workflow does not run on a schedule until you uncomment the cron
+# block and add the secrets listed in docs/cloud-schedule.md.
+# Do not put tokens, grades, or credentials in this file.
+
+name: Daily sync
+
+on:
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Preview without writing to the Sheet, Calendar, or Discord
+        type: boolean
+        default: true
+  # schedule:
+  #   - cron: "0 0 * * *"
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.10"
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+      - name: Check required secrets
+        env:
+          CANVAS_URL: ${{ secrets.CANVAS_URL }}
+          CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+        run: |
+          missing=0
+          for name in CANVAS_URL CANVAS_TOKEN GOOGLE_SHEET_ID GOOGLE_CREDENTIALS_JSON; do
+            if [ -z "${!name}" ]; then
+              echo "Missing required secret: $name"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            echo "Add the missing secrets in the repository settings, then re-run."
+            exit 1
+          fi
+      - name: Write credentials file
+        env:
+          GOOGLE_CREDENTIALS_JSON: ${{ secrets.GOOGLE_CREDENTIALS_JSON }}
+        run: |
+          umask 077
+          printf '%s' "$GOOGLE_CREDENTIALS_JSON" > credentials.json
+      - name: Offline check
+        env:
+          CANVAS_URL: ${{ secrets.CANVAS_URL }}
+          CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_CALENDAR_ID: ${{ secrets.GOOGLE_CALENDAR_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          LOCAL_TIMEZONE: ${{ secrets.LOCAL_TIMEZONE }}
+        run: python main.py --check --all
+      - name: Sync
+        env:
+          CANVAS_URL: ${{ secrets.CANVAS_URL }}
+          CANVAS_TOKEN: ${{ secrets.CANVAS_TOKEN }}
+          GOOGLE_SHEET_ID: ${{ secrets.GOOGLE_SHEET_ID }}
+          GOOGLE_CALENDAR_ID: ${{ secrets.GOOGLE_CALENDAR_ID }}
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          LOCAL_TIMEZONE: ${{ secrets.LOCAL_TIMEZONE }}
+          SYNC_CALENDAR: ${{ secrets.SYNC_CALENDAR }}
+          SYNC_DISCORD: ${{ secrets.SYNC_DISCORD }}
+          SYNC_GRADES: ${{ secrets.SYNC_GRADES }}
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.dry_run }}" = "true" ]; then
+            python main.py --all --dry-run
+          else
+            python main.py --all
+          fi

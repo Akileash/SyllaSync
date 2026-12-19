@@ -277,13 +277,25 @@ def collect_values(
     return result
 
 
+def _example_file(repo: Path, name: str) -> Path | None:
+    candidates = [
+        repo / "examples" / name,
+        Path(__file__).resolve().parent / "data" / name,
+        Path(__file__).resolve().parent.parent / "examples" / name,
+    ]
+    for path in candidates:
+        if path.is_file():
+            return path
+    return None
+
+
 def _copy_schedule_if_missing(repo: Path, print_fn: Callable[[str], None]) -> None:
     dest = repo / "schedule.json"
-    src = repo / "examples" / "schedule.example.json"
-    if dest.exists() or not src.is_file():
+    src = _example_file(repo, "schedule.example.json")
+    if dest.exists() or src is None:
         return
     dest.write_bytes(src.read_bytes())
-    print_fn("Copied examples/schedule.example.json to schedule.json.")
+    print_fn("Copied schedule.example.json to schedule.json.")
 
 
 def run_setup(
@@ -298,12 +310,36 @@ def run_setup(
     env_path = repo / ".env"
     example_path = repo / "examples" / ".env.example"
     creds_path = repo / "credentials.json"
-    ask = input_fn or input
-    secret = secret_fn or getpass.getpass
+    def _safe_input(prompt: str) -> str:
+        try:
+            return (input_fn or input)(prompt)
+        except EOFError:
+            out("Setup stopped because input ended. Nothing else was changed.")
+            raise
+
+    def _safe_secret(prompt: str) -> str:
+        try:
+            return (secret_fn or getpass.getpass)(prompt)
+        except EOFError:
+            out("Setup stopped because input ended. Nothing else was changed.")
+            raise
+
+    ask = _safe_input
+    secret = _safe_secret
     out = print_fn or (lambda msg: print(msg))
 
     out("SyllaSync setup. Answers go into .env only.")
     out("credentials.json is not changed. Secret values are not printed.")
+    out("Prerequisites: Python 3.10+, a Canvas API token, and a Google Sheet.")
+    out(
+        "Enable the Google Sheets API, and the Calendar API if you want Calendar. "
+        "Put a service-account key or Desktop OAuth client in credentials.json. "
+        "Walkthrough: docs/google-cloud.md"
+    )
+    out(
+        "Copy examples/syllasync-sheet-template.xlsx into Google Sheets "
+        "(File, Import, or upload and Open with Google Sheets), then paste that Sheet id."
+    )
     out(
         "Google Calendar and Discord are optional. Leave them blank to sync "
         "the Sheet only. Set SYNC_CALENDAR=0 or SYNC_DISCORD=0 to turn either "
@@ -326,9 +362,12 @@ def run_setup(
             if value and not is_example_value(value)
         }
 
-    values = collect_values(
-        existing, input_fn=ask, secret_fn=secret, print_fn=out
-    )
+    try:
+        values = collect_values(
+            existing, input_fn=ask, secret_fn=secret, print_fn=out
+        )
+    except EOFError:
+        return 1
     text = upsert_env(template, values)
     env_path.write_text(text, encoding="utf-8", newline="\n")
     out("Wrote .env. Secret values were not printed.")
@@ -347,10 +386,71 @@ def run_setup(
     from .sheet_template_patch import patch_user_sheet
 
     out(patch_user_sheet(repo / "credentials.json", values.get("GOOGLE_SHEET_ID", "")))
+    _offer_course_pick(values, env_path, template, ask, out)
+    _offer_class_setup(repo, values, ask, out)
+    _offer_schedule(ask, out)
 
-    out("Next: python main.py --check --all")
+    out("Next: python main.py --doctor")
     out("Then preview with: python main.py --all --dry-run")
     return 0
+
+
+def _offer_course_pick(values, env_path, template, ask, out) -> None:
+    if not _ask_yes_no("Look up your active Canvas courses and choose which to sync? [y/N]: ", ask, default=False):
+        return
+    try:
+        from .canvas_module import list_active_course_labels
+
+        labels = list_active_course_labels()
+    except Exception:
+        out("Could not list Canvas courses. ALLOWED_COURSES was left unchanged. The token was not printed.")
+        return
+    if not labels:
+        out("Canvas returned no active courses.")
+        return
+    out("Active courses:")
+    for index, label in enumerate(labels, start=1):
+        out(f"  {index}. {label}")
+    raw = _ask("Numbers to sync, comma-separated, or blank for all: ", ask)
+    if not raw:
+        values["ALLOWED_COURSES"] = ""
+    else:
+        chosen: list[str] = []
+        for part in raw.split(","):
+            part = part.strip()
+            if part.isdigit() and 1 <= int(part) <= len(labels):
+                chosen.append(labels[int(part) - 1])
+        values["ALLOWED_COURSES"] = ",".join(chosen)
+    text = upsert_env(env_path.read_text(encoding="utf-8-sig"), {"ALLOWED_COURSES": values.get("ALLOWED_COURSES", "")})
+    env_path.write_text(text, encoding="utf-8", newline="\n")
+    out("Updated ALLOWED_COURSES in .env.")
+
+
+def _offer_class_setup(repo, values, ask, out) -> None:
+    if not _ask_yes_no("Fill empty class-setup cells on the Sheet now? [y/N]: ", ask, default=False):
+        return
+    sheet_id = str(values.get("GOOGLE_SHEET_ID") or "").strip()
+    creds = repo / "credentials.json"
+    if not sheet_id or not creds.is_file():
+        out("Class setup skipped (Sheet id or credentials.json is missing).")
+        return
+    try:
+        from .class_setup import apply_class_setup
+        from .sheet_template_patch import _open_spreadsheet
+
+        spreadsheet = _open_spreadsheet(creds, sheet_id)
+        out(apply_class_setup(spreadsheet))
+    except Exception:
+        out("Class setup skipped (could not update the spreadsheet).")
+
+
+def _offer_schedule(ask, out) -> None:
+    if not _ask_yes_no("Install the daily schedule now? [y/N]: ", ask, default=False):
+        out("Daily schedule skipped. You can run python main.py --install-schedule later.")
+        return
+    from .schedule_installer import install_schedule
+
+    install_schedule(confirm_fn=lambda _prompt: "y")
 
 
 

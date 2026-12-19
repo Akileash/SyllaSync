@@ -154,6 +154,20 @@ def _list_courses(canvas: Canvas):
     return list(canvas.get_courses(enrollment_state="active"))
 
 
+def list_active_course_labels() -> list[str]:
+    """Return normalized labels for active Canvas courses. Does not print the token."""
+    canvas = Canvas(CANVAS_URL, CANVAS_TOKEN)
+    labels: list[str] = []
+    seen: set[str] = set()
+    for course in _list_courses(canvas):
+        raw = _course_label(course)
+        label = normalize_course_code(raw) or raw
+        if label and label not in seen:
+            seen.add(label)
+            labels.append(label)
+    return labels
+
+
 @with_retries(label="canvas.get_assignments")
 def _list_assignments_basic(course):
     return list(course.get_assignments(order_by="due_at"))

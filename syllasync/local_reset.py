@@ -81,11 +81,9 @@ def _remove(path: Path) -> None:
 def uninstall_installed_schedule(task_name: str, print_fn: Callable[[str], None]) -> int:
     """Remove a schedule this tool installed.
 
-    Windows Task Scheduler is the only install path. macOS and Linux snippets
-    are printed for the user to install, so there is nothing to remove there.
+    Windows uses Task Scheduler. macOS and Linux remove the launchd, systemd,
+    or cron job this tool installed. A missing job is not an error.
     """
-    if sys.platform != "win32":
-        return 0
     code = uninstall_schedule(task_name=task_name)
     if code != 0:
         print_fn("The scheduled task may already be absent. Continuing with local files.")
@@ -122,8 +120,8 @@ def run_reset(
         out(f"On Windows, the scheduled task {task_name!r} will be removed if you confirm.")
     else:
         out(
-            "On this system SyllaSync does not install a scheduler job. "
-            "Nothing will be removed from cron, launchd, or systemd."
+            "The daily schedule this tool installed will be removed if you confirm "
+            "(launchd, systemd user timer, or the SyllaSync cron line)."
         )
     out("")
     out("Kept unless you explicitly agree to delete them (they can contain secrets):")
