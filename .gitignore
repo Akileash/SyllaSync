@@ -2,6 +2,7 @@
 .env
 .env.*
 !examples/.env.example
+!syllasync/data/.env.example
 local.env
 *.pem
 *.key
@@ -22,6 +23,8 @@ assignments.xlsx
 Sylla_Sync_Dashboard.xlsx
 *.xlsx
 !portfolio/**/*.xlsx
+!examples/syllasync-sheet-template.xlsx
+!syllasync/data/*.xlsx
 
 # Course PDFs and extracted text — keep folder via .gitkeep only
 COURSE 202/

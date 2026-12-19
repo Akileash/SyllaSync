@@ -1151,6 +1151,14 @@ def test_stale_year_policy_shift_leaves_override_and_suppresses_warning(monkeypa
 def test_stale_year_policy_shift_lookback_uses_coerced_year(monkeypatch):
     import syllasync.canvas_module as canvas_module
 
+    class _FrozenDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            frozen = datetime(2026, 11, 20, 12, 0, tzinfo=ZoneInfo("UTC"))
+            if tz is None:
+                return frozen.replace(tzinfo=None)
+            return frozen.astimezone(tz)
+
     course = _stale_year_course([_FakeAssignment(794672, "Midterm", "2025-11-10T18:30:00Z")])
     monkeypatch.setattr(canvas_module, "Canvas", lambda url, token: _FakeCanvas([course]))
     monkeypatch.setattr(canvas_module, "CANVAS_URL", "https://canvas.example")
@@ -1158,6 +1166,7 @@ def test_stale_year_policy_shift_lookback_uses_coerced_year(monkeypatch):
     monkeypatch.setattr(canvas_module, "ALLOWED_COURSES", "COURSE 302")
     monkeypatch.setattr(canvas_module, "TERM_YEAR", 2026)
     monkeypatch.setattr(canvas_module, "STALE_YEAR_POLICY", "warn")
+    monkeypatch.setattr(canvas_module, "datetime", _FrozenDateTime)
 
     dropped = canvas_module.fetch_canvas_assignments(lookback_days=21, enforce_schedule=False)
     assert not [r for r in dropped if r["Task"] == "Midterm"]

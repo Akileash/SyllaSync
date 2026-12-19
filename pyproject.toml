@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "syllasync"
+version = "1.0.0"
+description = "Sync Canvas assignments and syllabus dates to a Google Sheet."
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Akileash Saravanan" }]
+dependencies = [
+  "canvasapi==3.6.0",
+  "google-genai==1.52.0",
+  "PyPDF2==3.0.1",
+  "requests==2.32.3",
+  "python-dotenv==1.0.1",
+  "pandas==2.2.3",
+  "openpyxl==3.1.5",
+  "xlsxwriter==3.2.0",
+  "gspread==6.1.4",
+  "gspread-formatting==1.2.0",
+  "google-api-python-client==2.154.0",
+  "google-auth==2.36.0",
+  "google-auth-oauthlib==1.4.1",
+  "tzdata==2026.5",
+]
+
+[project.optional-dependencies]
+dev = ["pytest==8.3.4"]
+
+[project.scripts]
+syllasync = "syllasync.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["syllasync*"]
+
+[tool.setuptools.package-data]
+syllasync = ["data/*"]

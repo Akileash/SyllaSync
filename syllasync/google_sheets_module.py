@@ -708,6 +708,17 @@ def push_to_google_sheet(
             raise GoogleSheetPermissionError(missing_tab_message()) from exc
 
         existing_rows, next_empty_row = _load_masterlist_with_rows(worksheet)
+        if not dry_run:
+            from .sheet_backup import SheetBackupError, backup_before_write
+
+            try:
+                backup_name = backup_before_write(
+                    spreadsheet, dry_run=False, tab_name=MASTERLIST_SHEET
+                )
+            except SheetBackupError as exc:
+                raise GoogleSheetPermissionError(str(exc)) from exc
+            if backup_name:
+                print(f"      Backed up {MASTERLIST_SHEET} to {backup_name}.")
         written = _write_masterlist_rows(
             worksheet,
             prepared,

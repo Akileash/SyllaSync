@@ -532,6 +532,7 @@ def push_to_google_calendar(
                     if dry_run:
                         print(f"  ~ [dry-run] update {summary} ({start_label})")
                         event_id = match["id"]
+                        counts["updated"] += 1
                     else:
                         try:
                             _update_event(service, calendar_id, match["id"], event)

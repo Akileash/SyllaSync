@@ -111,11 +111,11 @@ def test_install_schedule_non_windows_prints_snippets_and_installs_nothing(capsy
             time="18:00",
             python_exe="/venv/bin/python",
             repo_dir="/opt/SyllaSync",
+            print_only=True,
         )
     assert code == 0
     fake.assert_not_called()
     captured = capsys.readouterr()
-    assert "Nothing was installed" in captured.out
     assert "0 18 * * *" in captured.out
     assert "cd /opt/SyllaSync" in captured.out
     assert "main.py --all" in captured.out
@@ -124,11 +124,36 @@ def test_install_schedule_non_windows_prints_snippets_and_installs_nothing(capsy
     assert "--daemon" in captured.out
 
 
-def test_uninstall_schedule_non_windows_guard(capsys):
+def test_uninstall_schedule_non_windows_guard(capsys, tmp_path):
+    fake = MagicMock()
+    fake.returncode = 1
+    fake.stdout = ""
     with patch("syllasync.schedule_installer.sys.platform", "linux"):
-        code = uninstall_schedule()
-    assert code == 1
-    assert "Windows" in capsys.readouterr().out
+        code = uninstall_schedule(home=tmp_path, runner=fake)
+    assert code == 0
+    assert "finished" in capsys.readouterr().out.lower() or "removed" in capsys.readouterr().out.lower()
+
+
+def test_install_schedule_print_only_on_windows_does_not_run_schtasks(tmp_path, capsys):
+    fake = MagicMock()
+    with (
+        patch("syllasync.schedule_installer.sys.platform", "win32"),
+        patch("syllasync.schedule_installer.subprocess.run", fake),
+    ):
+        code = install_schedule(
+            time="18:00",
+            task_name="SyllaSync Daily",
+            python_exe=str(tmp_path / "python.exe"),
+            repo_dir=tmp_path,
+            print_only=True,
+        )
+    assert code == 0
+    fake.assert_not_called()
+    out = capsys.readouterr().out
+    assert "nothing was installed" in out.lower()
+    assert "schtasks" in out
+    assert "/Create" in out
+    assert not (tmp_path / "logs").exists()
 
 
 def test_install_schedule_runs_subprocess_on_windows(tmp_path):
@@ -330,6 +355,7 @@ def test_install_schedule_darwin_prints_launchd(capsys):
             time="06:45",
             python_exe="/usr/bin/python3",
             repo_dir="/Users/ada/SyllaSync",
+            print_only=True,
         )
     assert code == 0
     out = capsys.readouterr().out
@@ -340,7 +366,12 @@ def test_install_schedule_darwin_prints_launchd(capsys):
 
 def test_install_schedule_unix_rejects_bad_time():
     with patch("syllasync.schedule_installer.sys.platform", "linux"):
-        code = install_schedule(time="99:99", python_exe="/usr/bin/python", repo_dir="/opt/SyllaSync")
+        code = install_schedule(
+            time="99:99",
+            python_exe="/usr/bin/python",
+            repo_dir="/opt/SyllaSync",
+            print_only=True,
+        )
     assert code == 2
 
 

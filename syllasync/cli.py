@@ -148,14 +148,28 @@ def parse_args() -> argparse.Namespace:
         "--install-schedule",
         action="store_true",
         help=(
-            "On Windows, register a daily Task Scheduler job that runs main.py --all. "
-            "On macOS and Linux, print cron and launchd or systemd snippets (nothing is installed)."
+            "Register a daily job that runs main.py --all. Windows uses Task Scheduler. "
+            "macOS uses launchd. Linux uses a systemd user timer, or cron if systemd is unavailable. "
+            "Asks before installing on macOS and Linux."
         ),
+    )
+    parser.add_argument(
+        "--print-only",
+        action="store_true",
+        help="With --install-schedule, print the schedule snippet and install nothing.",
     )
     parser.add_argument(
         "--uninstall-schedule",
         action="store_true",
-        help="Remove the SyllaSync Windows Task Scheduler job.",
+        help="Remove the daily schedule this tool installed on this computer.",
+    )
+    parser.add_argument(
+        "--doctor",
+        action="store_true",
+        help=(
+            "Run --check, then live read-only probes of Canvas, the Sheet, "
+            "and Calendar or Discord when those are configured. Writes nothing."
+        ),
     )
     parser.add_argument(
         "--reset",
@@ -548,6 +562,11 @@ def main() -> None:
     if args.status:
         raise SystemExit(run_status())
 
+    if args.doctor:
+        from .doctor import run_doctor
+
+        raise SystemExit(run_doctor())
+
     # Early schedule dispatch: install/uninstall exit; daemon loops.
     if args.install_schedule or args.uninstall_schedule or args.daemon:
         from .schedule_installer import (
@@ -559,7 +578,11 @@ def main() -> None:
 
         if args.install_schedule:
             raise SystemExit(
-                install_schedule(time=args.time, task_name=args.task_name)
+                install_schedule(
+                    time=args.time,
+                    task_name=args.task_name,
+                    print_only=bool(args.print_only),
+                )
             )
         if args.uninstall_schedule:
             raise SystemExit(uninstall_schedule(task_name=args.task_name))

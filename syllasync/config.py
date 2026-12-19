@@ -14,7 +14,23 @@ from dotenv import load_dotenv
 
 from .safe_text import clean_path
 
-BASE_DIR = Path(__file__).resolve().parent.parent
+
+def detect_base_dir() -> Path:
+    """Project folder for .env, credentials, and local files.
+
+    A clone keeps those files next to main.py. A pip install uses the
+    current working directory, or SYLLASYNC_HOME when that is set.
+    """
+    override = (os.getenv("SYLLASYNC_HOME") or "").strip()
+    if override:
+        return Path(override).expanduser().resolve()
+    package_root = Path(__file__).resolve().parent.parent
+    if (package_root / "main.py").is_file() or (package_root / "examples").is_dir():
+        return package_root
+    return Path.cwd()
+
+
+BASE_DIR = detect_base_dir()
 
 # utf-8-sig strips a BOM so the first key is not "\ufeffCANVAS_URL" on Windows.
 if os.getenv("SYLLASYNC_SKIP_DOTENV", "").strip().lower() not in {"1", "true", "yes"}:
@@ -84,6 +100,10 @@ SYNC_GRADES = _env_flag("SYNC_GRADES", True)
 # skip that step even when its value is present.
 SYNC_CALENDAR = _env_flag("SYNC_CALENDAR", True)
 SYNC_DISCORD = _env_flag("SYNC_DISCORD", True)
+
+# Copy the data tab to a timestamped backup tab before a live Sheet write.
+# Set SHEET_BACKUP=0 to skip. A failed backup aborts the write.
+SHEET_BACKUP = _env_flag("SHEET_BACKUP", True)
 
 # Optional OCR for image-only syllabus PDFs. Off by default. Requires
 # Tesseract plus the pdf2image and pytesseract packages; missing deps
@@ -182,6 +202,27 @@ def _valid_iana_zone(name: str) -> bool:
         return False
 
 
+def _windows_iana_timezone() -> str | None:
+    """Read the Windows time zone id and map it to IANA. Other systems return None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+        ) as key:
+            raw, _typ = winreg.QueryValueEx(key, "TimeZoneKeyName")
+    except OSError:
+        return None
+    from .windows_tz import iana_from_windows_id
+
+    return iana_from_windows_id(str(raw or ""))
+
+
 def system_timezone_name() -> str | None:
     """Return this computer's IANA timezone, or None when it cannot be determined."""
     from datetime import datetime
@@ -210,6 +251,9 @@ def system_timezone_name() -> str | None:
             candidates.append("/".join(parts[parts.index("zoneinfo") + 1 :]))
     except OSError:
         pass
+    windows_zone = _windows_iana_timezone()
+    if windows_zone:
+        candidates.append(windows_zone)
 
     seen: set[str] = set()
     for name in candidates:

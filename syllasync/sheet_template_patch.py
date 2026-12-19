@@ -279,6 +279,12 @@ def patch_user_sheet(credentials_path: Path, sheet_id: str) -> str:
         )
     try:
         spreadsheet = _open_spreadsheet(credentials_path, sheet_id)
+        from .sheet_backup import SheetBackupError, backup_before_write
+
+        try:
+            backup_before_write(spreadsheet, dry_run=False)
+        except SheetBackupError as exc:
+            return str(exc)
         changes, skipped = apply_to_spreadsheet(spreadsheet)
     except Exception:
         return _SKIP_OPEN
