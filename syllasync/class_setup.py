@@ -26,7 +26,7 @@ TITLE_COL = "D"
 CUTOFF_FIRST_ROW = 48
 GPA_FIRST_ROW = 64
 
-# University of Alberta 4.0 scale. There is no D-.
+# Default 4.0 GPA scale used by the Sheet template. There is no D-.
 UA_GPA_POINTS: tuple[tuple[str, str], ...] = (
     ("A+", "4.0"),
     ("A", "4.0"),

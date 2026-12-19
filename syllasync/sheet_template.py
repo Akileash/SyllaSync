@@ -82,7 +82,7 @@ def build_template_workbook() -> Workbook:
     for offset, (letter, cutoff) in enumerate(DEFAULT_CUTOFFS):
         programming.cell(48 + offset, 18, letter)
         programming.cell(48 + offset, 19, int(cutoff) if cutoff.isdigit() else cutoff)
-    programming["A63"] = "GPA points (U of A 4.0, no D-)"
+    programming["A63"] = "GPA points (4.0 scale, no D-)"
     for offset, (letter, points) in enumerate(UA_GPA_POINTS):
         programming.cell(64 + offset, 1, letter)
         if points:

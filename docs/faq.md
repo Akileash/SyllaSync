@@ -1,5 +1,9 @@
 # FAQ
 
+## What Canvas URL should I use?
+
+`CANVAS_URL` is your school's Canvas address, for example `https://canvas.your-school.edu` or `https://your-school.instructure.com`. SyllaSync is not tied to one campus.
+
 ## Where do I create a Canvas token?
 
 In Canvas, open **Account → Settings → New Access Token**. Copy the token once and put it in `.env` as `CANVAS_TOKEN`. Do not paste the token into a chat, issue, or email.
@@ -10,7 +14,7 @@ It is the id of your copy of the tracker, not the template file in this repo. Co
 
 ## How do timezones work?
 
-Leave `LOCAL_TIMEZONE` unset to use this computer's timezone. Set an IANA name such as `America/Edmonton` only when you want a different zone. `--setup` shows the detected zone as the default.
+Leave `LOCAL_TIMEZONE` unset to use this computer's timezone. On Windows, setup maps the Windows time zone id to an IANA name. Set an IANA name such as `America/Chicago` only when you want a different zone. `--setup` shows the detected zone as the default.
 
 ## How do I skip Gemini?
 

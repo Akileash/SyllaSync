@@ -202,6 +202,27 @@ def _valid_iana_zone(name: str) -> bool:
         return False
 
 
+def _windows_iana_timezone() -> str | None:
+    """Read the Windows time zone id and map it to IANA. Other systems return None."""
+    if sys.platform != "win32":
+        return None
+    try:
+        import winreg
+    except ImportError:
+        return None
+    try:
+        with winreg.OpenKey(
+            winreg.HKEY_LOCAL_MACHINE,
+            r"SYSTEM\CurrentControlSet\Control\TimeZoneInformation",
+        ) as key:
+            raw, _typ = winreg.QueryValueEx(key, "TimeZoneKeyName")
+    except OSError:
+        return None
+    from .windows_tz import iana_from_windows_id
+
+    return iana_from_windows_id(str(raw or ""))
+
+
 def system_timezone_name() -> str | None:
     """Return this computer's IANA timezone, or None when it cannot be determined."""
     from datetime import datetime
@@ -230,6 +251,9 @@ def system_timezone_name() -> str | None:
             candidates.append("/".join(parts[parts.index("zoneinfo") + 1 :]))
     except OSError:
         pass
+    windows_zone = _windows_iana_timezone()
+    if windows_zone:
+        candidates.append(windows_zone)
 
     seen: set[str] = set()
     for name in candidates:

@@ -182,7 +182,13 @@ def test_symlink_logs_do_not_delete_an_outside_target(tmp_path):
     for child in logs.iterdir():
         child.unlink()
     logs.rmdir()
-    logs.symlink_to(outside, target_is_directory=True)
+    try:
+        logs.symlink_to(outside, target_is_directory=True)
+    except OSError as exc:
+        # Windows raises WinError 1314 when the process cannot create symlinks.
+        if getattr(exc, "winerror", None) == 1314 or sys.platform == "win32":
+            pytest.skip("directory symlinks need a privilege this account does not have")
+        raise
     code = run_reset(
         repo,
         input_fn=lambda _prompt: "y" if "Also delete" not in _prompt else "n",

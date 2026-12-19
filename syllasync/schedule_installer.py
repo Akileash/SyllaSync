@@ -553,6 +553,11 @@ def install_schedule(
         print(f"Cannot install schedule: {exc}", file=sys.stderr)
         return 2
 
+    if print_only:
+        print("Windows Task Scheduler command (nothing was installed):")
+        print(" ".join(argv))
+        return 0
+
     # Ensure logs/ exists up front so the first scheduled run can append.
     repo = Path(repo_dir) if repo_dir is not None else _default_repo_dir()
     (repo / "logs").mkdir(parents=True, exist_ok=True)

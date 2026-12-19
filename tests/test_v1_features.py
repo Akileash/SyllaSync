@@ -168,7 +168,7 @@ def test_template_has_required_tabs_and_fixed_formulas(tmp_path):
     programming = book["Programming"]
     assert programming["B6"].value in (None, "")
     assert programming["A64"].value == "A+"
-    assert programming["B75"].value in (None, "")  # D- has no U of A points
+    assert programming["B75"].value in (None, "")  # D- has no points on this 4.0 scale
 
 
 def test_detect_base_dir_finds_clone():

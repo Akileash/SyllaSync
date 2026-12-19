@@ -45,6 +45,10 @@ syllasync --setup
 
 `python main.py` from a clone still works, including existing Windows Task Scheduler jobs.
 
+`CANVAS_URL` is your school's Canvas address. It is not tied to one university.
+
+To run without a local Python install, see [docs/docker.md](docs/docker.md). Mount your config folder; do not bake `.env` or `credentials.json` into the image.
+
 Put Google credentials in `credentials.json` (gitignored). Two options:
 
 - Service account: download a JSON key (`examples/credentials.json.example`). Share the Sheet (Editor) and Calendar (Make changes to events) with `client_email`.

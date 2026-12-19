@@ -175,13 +175,13 @@ def _ask_yes_no(
 
 def _field_prompt(name: str, *, optional: bool) -> str:
     labels = {
-        "CANVAS_URL": "Canvas base URL (e.g. https://school.instructure.com)",
+        "CANVAS_URL": "Canvas base URL for your school (e.g. https://canvas.your-school.edu)",
         "CANVAS_TOKEN": "Canvas API token",
         "GOOGLE_SHEET_ID": "Google Sheet ID",
         "GOOGLE_CALENDAR_ID": "Google Calendar ID (email or calendar ID, not an iCal URL)",
         "DISCORD_WEBHOOK_URL": "Discord webhook URL",
         "GEMINI_API_KEY": "Gemini API key",
-        "LOCAL_TIMEZONE": "Local timezone (IANA, e.g. America/Edmonton)",
+        "LOCAL_TIMEZONE": "Local timezone (IANA, e.g. America/Chicago)",
         "TERM_YEAR": "Term year (Fall start year)",
         "SYNC_GRADES": "Pull Canvas grades into the sheet?",
         "SHEET_TAB_NAME": "Sheet tab name",
